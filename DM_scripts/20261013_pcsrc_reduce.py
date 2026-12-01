@@ -38,6 +38,7 @@ Output: LO_output/DM_outs/20261013_pcsrc_reduce/<gtx>/<sub_tag>.p
 
 On apogee:
   python 20261013_pcsrc_reduce.py -month 8
+  python 20261013_pcsrc_reduce.py -year 2024 -done_only
   nohup python 20261013_pcsrc_reduce.py -done_only > pcsrc_reduce.log 2>&1 &   (while the launcher runs)
 Mac test on pcret (one file holds both cohorts, so it is passed as both):
   python 20261013_pcsrc_reduce.py -test_pcret -no_do
@@ -60,6 +61,7 @@ p.add_argument('-gtx', default='wb1_t0_xn11abbur00')
 p.add_argument('-src', default='pcsrc_spu', help='pcsrc experiment name')
 p.add_argument('-twin', default='pcmap', help='experiment that supplies the cove cohort')
 p.add_argument('-month', type=int, default=0, help='0 = all releases found')
+p.add_argument('-year', type=int, default=0, help='0 = all years')
 p.add_argument('-clobber', action='store_true')
 p.add_argument('-no_do', action='store_true', help='skip the DO lookup (no history files)')
 p.add_argument('-done_only', action='store_true',
@@ -167,6 +169,8 @@ else:
             print('NO TWIN for %s (looked for %s)' % (dd.name, ft))
             continue
         pairs.append((fs[0], ft, sub_tag))
+    if args.year:
+        pairs = [pp for pp in pairs if int(pp[2].split('_')[1].split('.')[0]) == args.year]
     if args.month:
         pairs = [pp for pp in pairs if int(pp[2].split('_')[1].split('.')[1]) == args.month]
     if args.done_only:

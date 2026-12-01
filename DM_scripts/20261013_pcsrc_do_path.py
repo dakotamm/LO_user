@@ -20,6 +20,7 @@ Output: LO_output/DM_outs/20261013_pcsrc_do_path/<gtx>/<sub_tag>_DO.p
 
 On apogee:
   python 20261013_pcsrc_do_path.py -month 8
+  python 20261013_pcsrc_do_path.py -year 2024
   nohup python 20261013_pcsrc_do_path.py > pcsrc_do_path.log 2>&1 &
 """
 import argparse
@@ -37,6 +38,7 @@ p = argparse.ArgumentParser()
 p.add_argument('-gtx', default='wb1_t0_xn11abbur00')
 p.add_argument('-ro', type=int, default=2, help='roms_out number, as for tracker.py')
 p.add_argument('-month', type=int, default=0, help='0 = all reduced releases')
+p.add_argument('-year', type=int, default=0, help='0 = all years (filtered on the file name, before loading)')
 p.add_argument('-clobber', action='store_true')
 args = p.parse_args()
 
@@ -52,6 +54,8 @@ rel = {}
 for fn in sorted(red_dir.glob('*.p')):
     out_fn = out_dir / (fn.stem + '_DO.p')
     if out_fn.is_file() and not args.clobber:
+        continue
+    if args.year and int(fn.stem.split('_')[1].split('.')[0]) != args.year:
         continue
     D = pickle.load(open(fn, 'rb'))
     t0 = pd.Timestamp(D['meta']['t0'])
