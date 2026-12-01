@@ -43,6 +43,8 @@ import pickle
 import numpy as np
 import pandas as pd
 import xarray as xr
+import matplotlib
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
@@ -54,6 +56,7 @@ import pcsrc_regions as pr
 p = argparse.ArgumentParser()
 p.add_argument('-gtx', default='wb1_t0_xn11abbur00')
 p.add_argument('-month', type=int, default=0)
+p.add_argument('-year', type=int, default=2025, help='releases starting in this year; 0 = all')
 p.add_argument('-set', default='both', choices=['both', 'E', 'F'])
 p.add_argument('-days', type=float, default=14.0)
 p.add_argument('-test_pcret', action='store_true')
@@ -109,6 +112,8 @@ rows = []
 curves = {t: {} for t in TARGETS}
 skipped = []
 for fn in fns:
+    if args.year and int(fn.stem.split('_')[1].split('.')[0]) != args.year:
+        continue
     try:
         D = pickle.load(open(fn, 'rb'))
     except (pickle.UnpicklingError, EOFError):
@@ -159,7 +164,7 @@ if skipped:
 res = pd.DataFrame(rows)
 if len(res) == 0:
     raise SystemExit('no reduced releases match in %s' % red_dir)
-sfx = ('_m%02d' % args.month if args.month else '') + ('_%s' % args.set if args.set != 'both' else '')
+sfx = ('_%d' % args.year if args.year not in (0, 2025) else '') + ('_m%02d' % args.month if args.month else '') + ('_%s' % args.set if args.set != 'both' else '')
 res.to_csv(out_dir / ('pcsrc_source%s.csv' % sfx), index=False)
 pd.set_option('display.width', 220)
 print('%d releases (%s)' % (res.sub_tag.nunique(), red_dir.name))

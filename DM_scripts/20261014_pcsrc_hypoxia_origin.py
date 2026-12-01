@@ -59,6 +59,7 @@ import pcsrc_regions as pr
 p = argparse.ArgumentParser()
 p.add_argument('-gtx', default='wb1_t0_xn11abbur00')
 p.add_argument('-month', type=int, default=0)
+p.add_argument('-year', type=int, default=2025, help='releases starting in this year; 0 = all')
 p.add_argument('-set', default='both', choices=['both', 'E', 'F'])
 p.add_argument('-days', type=float, default=14.0)
 p.add_argument('-thresh', type=float, default=2.0, help='hypoxia threshold [mg/L]')
@@ -103,6 +104,8 @@ CCOL = {'never_left': '#52514e', 'hypoxic_inside': '#2a78d6',
 curves = {tg: {} for tg in TARGETS}
 rows = []
 for fn in sorted(red_dir.glob('*.p')):
+    if args.year and int(fn.stem.split('_')[1].split('.')[0]) != args.year:
+        continue
     D = pickle.load(open(fn, 'rb'))
     meta, P, H = D['meta'], D['P'], D['H']
     st = meta['sub_tag']
@@ -164,7 +167,7 @@ for fn in sorted(red_dir.glob('*.p')):
 res = pd.DataFrame(rows)
 if len(res) == 0:
     raise SystemExit('no releases with both reduced and DO files')
-sfx = ('_m%02d' % args.month if args.month else '') + ('_%s' % args.set if args.set != 'both' else '')
+sfx = ('_%d' % args.year if args.year not in (0, 2025) else '') + ('_m%02d' % args.month if args.month else '') + ('_%s' % args.set if args.set != 'both' else '')
 res.to_csv(out_dir / ('pcsrc_hypoxia_origin%s.csv' % sfx), index=False)
 pd.set_option('display.width', 220)
 print('%d releases' % res.sub_tag.nunique())

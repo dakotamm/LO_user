@@ -47,6 +47,8 @@ args = p.parse_args()
 Ldir = Lfun.Lstart(gridname='wb1')
 red_dir = Ldir['LOo'] / 'DM_outs' / '20261005_pcmap_reduce' / args.gtx
 out_dir = Ldir['LOo'] / 'DM_outs' / '20261006_pcmap_retention_quadrants' / args.gtx
+if args.year != 2025:          # 2025 stays at the top level (read by pcmap_tidalday, bottom_excursion)
+    out_dir = out_dir / str(args.year)
 Lfun.make_dir(out_dir)
 GRID = dict(color='lightgray', linestyle='--', alpha=0.5)
 QNAMES = ['inner-N', 'inner-S', 'outer-N', 'outer-S']

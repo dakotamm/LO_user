@@ -48,6 +48,8 @@ Ldir = Lfun.Lstart(gridname='wb1')
 red_dir = Ldir['LOo'] / 'DM_outs' / '20261005_pcmap_reduce' / args.gtx
 tef2 = Ldir['LOo'] / 'extract' / args.gtx / 'tef2'
 out_dir = Ldir['LOo'] / 'DM_outs' / '20261006_pcmap_retention_inner_outer' / args.gtx
+if args.year != 2025:          # 2025 stays at the top level (read by pcmap_tidalday, bottom_excursion)
+    out_dir = out_dir / str(args.year)
 Lfun.make_dir(out_dir)
 GRID = dict(color='lightgray', linestyle='--', alpha=0.5)
 HALVES = {'inner': ['inner-N', 'inner-S'], 'outer': ['outer-N', 'outer-S']}
