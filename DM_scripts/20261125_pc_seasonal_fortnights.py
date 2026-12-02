@@ -132,16 +132,19 @@ STEP 3: score each season's fortnights by distance from the season's middle.
         tau_mag   wind strength
         DO_pcw    inner-cove bottom DO
     PICK overrides the best per season with a t0 string (empty = take rank 1).
-    EXTRA adds named cases by t0, from any year (2026-12-02: 'winter, low strat' =
+    EXTRA adds named cases by t0, from any year (2026-12-02): 'winter, low strat (2025)' =
     2025-01-23 20:00, the winter fortnight with the winter pick's diurnal tide, size and
-    phase, at half its stratification).
+    phase, at half its stratification; 'winter, low strat (2024)' = 2024-01-05 01:00, the
+    steadiest low-strat winter fortnight of 2024 (same drho and spring as 2025, D1 +5%).
     Saved: ranked.csv (season, rank, score, z_<axis>, the fortnights.p columns),
            picks.csv  (one row per season)
 """
 AXES = ['D2_sp', 'D1', 'drho', 'tau_al', 'tau_mag', 'DO_pcw']
 PICK = {'winter': '2024-01-21 01:00',        # rank 2: 14.2 d (rank 1 Dec is 16.8 d, DO still recovering); steady up-cove wind, DO 7.9
         'late summer': '2024-08-28 17:00'}   # rank 4: 99% calm, DO minimum (0.59 mean, -> ~0); holds the 2024-08-31 standard-cycle day
-EXTRA = {'winter, low strat': '2025-01-23 20:00'}   # 2026-12-02: same D1 size (-1%) and phase (r .96) as the winter
+EXTRA = {'winter, low strat (2024)': '2024-01-05 01:00',  # 2026-12-02: drho 2.32 (max 3.9, CV .26), spring +18%,
+                                                       # D1 +5% but tropic phase off (r .46); windy (|tau| .072)
+         'winter, low strat (2025)': '2025-01-23 20:00'}   # 2026-12-02: same D1 size (-1%) and phase (r .96) as the winter
                                                    # pick, drho 2.33 vs 4.52 (max 3.9 vs 8.4); spring +20% (big-spring side)
 
 sd = fn[AXES].std()
@@ -187,7 +190,7 @@ STEP 4: context figures.
                     Q_tide hourly (+ = into the cove; ind_var_ts has + = out) with D2, D1
                     drho, tau_al / tau_cr, bottom DO pc_west / M5
 """
-SCOL = {'winter': 'tab:blue', 'late summer': 'tab:orange', 'winter, low strat': 'tab:purple'}
+SCOL = {'winter': 'tab:blue', 'late summer': 'tab:orange', 'winter, low strat (2024)': 'tab:green', 'winter, low strat (2025)': 'tab:purple'}
 dh['tau_cr'] = zfun.lowpass(di['tau_cr'].values, f='godin')
 dh['Qf'] = -di['Q_tide']
 yr = (dh.index.year == 2024)

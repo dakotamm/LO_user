@@ -361,14 +361,33 @@ def p_qp(ax):
     ax.set_ylabel('$Q_{prism}$\n[m$^3$ s$^{-1}$]', fontsize=FS)
 
 
-def build(panels, h_per_panel, tag, months=None):
+# The two picked seasonal fortnights (20261125_pc_seasonal_fortnights PICK:
+# winter = 2024-01-21 01:00, late summer = 2024-08-28 17:00), neap to neap.
+# Exact t0/t1 are read from its fortnights.p, not typed in here.
+FN_PICK = pd.to_datetime(['2024-01-21 01:00', '2024-08-28 17:00'])
+fn_fort = (Ldir['LOo'] / 'DM_outs' / '20261125_pc_seasonal_fortnights'
+           / 'fortnights.p')
+if fn_fort.is_file():
+    _f = pd.read_pickle(fn_fort)
+    FORT = list(_f.loc[_f.t0.isin(FN_PICK), ['t0', 't1']]
+                .itertuples(index=False, name=None))
+else:
+    print('*** no %s -- fortnight-shaded stack skipped' % fn_fort)
+    FORT = []
+FORT_GREY = '#e3e3e3'   # explicit tint, not alpha (transparent=True, see p_do)
+
+
+def build(panels, h_per_panel, tag, months=None, spans=()):
     """months = (first, last) inclusive, to window the x axis. The series are
     still built and filtered over the whole record, so a windowed figure is a
-    zoom, not a re-computation on a shorter record."""
+    zoom, not a re-computation on a shorter record. spans = (t0, t1) pairs
+    shaded grey underneath every panel."""
     fig, axes = plt.subplots(len(panels), 1, sharex=True,
                              figsize=(11.5, h_per_panel * len(panels)))
     axes = np.atleast_1d(axes)
     for fn_p, ax in zip(panels, axes):
+        for s0, s1 in spans:
+            ax.axvspan(s0, s1, color=FORT_GREY, lw=0, zorder=-1)
         fn_p(ax)
         ax.grid(**GRID)
         ax.tick_params(labelsize=FS - 2)
@@ -396,6 +415,11 @@ print()
 # forcing stack: what happened, the freshwater forcing, then the cove's own
 # response in stratification and exchange speed
 build([p_do, p_riv, p_wind, p_dsig, p_spd], 2.2, 'forcing_stack')
+# same stack with the two picked fortnights shaded grey underneath
+spans = [(a, b) for a, b in FORT if b >= t[0] and a <= t[-1]]
+if spans:
+    build([p_do, p_riv, p_wind, p_dsig, p_spd], 2.2, 'forcing_stack_fortnights',
+          spans=spans)
 # tidal stack: the same DO series against the two measures of tidal exchange --
 # Qprism (volume) and mean |u| (speed) -- over the low-oxygen season
 build([p_do, p_qp, p_spd], 2.6, 'tidal_stack', months=(7, 11))

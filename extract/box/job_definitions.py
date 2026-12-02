@@ -285,6 +285,9 @@ def get_box(job, Lon, Lat):
         # 2024-01-21 01:00 -> 02-04 06:00 (run 2024.01.21-2024.02.04) and late
         # summer 2024-08-28 17:00 -> 09-12 06:00 (run 2024.08.28-2024.09.12).
         # ~7 MB per hour, so ~2.5-2.7 GB per fortnight.
+        # (2026/12/02) two low-stratification winter cases: 2024.01.05-2024.01.20
+        # (2024-01-05 01:00 -> 01-21 01:00) and 2025.01.23-2025.02.07
+        # (2025-01-23 20:00 -> 02-07 13:00).
         aa = [-122.74, -122.45, 48.12, 48.32]
         vn_list = 'h,f,pm,pn,mask_rho,zeta,salt,temp,oxygen,u,v,w,ubar,vbar,sustr,svstr'
 

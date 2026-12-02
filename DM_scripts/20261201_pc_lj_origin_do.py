@@ -16,6 +16,19 @@ STEP 3  selectivity: each crosser's DO0 percentile within the available water
         lower-DO part of the region.
         Per release: crossing-volume-weighted median DO0 and mean percentile;
         available-water median DO.
+STEP 3b DO ANOMALY of the inflow vs the seasonal expectation (mg/L), per
+        release (crossing-volume-weighted means):
+          anom       = mean DO0 - mean DO of the available water at that hour
+                       (the 'random draw' expectation; carries the season)
+          anom_depth = mean over crossers of E[DO | their starting depth]
+                       - available mean: the part due to WHICH DEPTHS the
+                       inflow starts at (E[DO|z] = volume-weighted mean of the
+                       available water in 2 m depth bins)
+          anom_horiz = mean over crossers of DO0 - E[DO | starting depth]:
+                       the part due to WHERE at that depth it starts
+          anom = anom_depth + anom_horiz; z_anom = anom / std of available DO
+        Figure origin_do_anom.png: rows = layer, the three terms per release,
+        winter vs low DO.
 STEP 4  figure origin_do.png: rows = layer; columns =
           (a) DO0 distribution of crossers vs available water (volume-weighted
               CDFs), winter and low DO
@@ -122,6 +135,15 @@ for lay, sfx, lname in LAYERS:
         Ab = A[j0:j0 + hb.shape[0], i0:i0 + hb.shape[1]]
         av_do = ox[:, mb].ravel()
         av_w = (dz[:, mb] * Ab[mb][None]).ravel()
+        # seasonal expectation: available-water mean, and its mean by depth (2 m bins)
+        av_d = -zr[:, mb].ravel()
+        DB = np.arange(0, 102, 2.0)
+        num = np.histogram(av_d, DB, weights=av_w * av_do)[0]
+        den = np.histogram(av_d, DB, weights=av_w)[0]
+        gd = den > 0
+        Ez_c, Ez_v = (0.5 * (DB[1:] + DB[:-1]))[gd], num[gd] / den[gd]
+        av_mean = (av_w * av_do).sum() / av_w.sum()
+        av_std = np.sqrt((av_w * (av_do - av_mean) ** 2).sum() / av_w.sum())
         o = np.argsort(av_do); av_do, av_w = av_do[o], av_w[o]
         av_cdf = np.cumsum(av_w) / av_w.sum()
         AV[(lay, r.sub_tag)] = (av_do, av_w)
@@ -132,11 +154,19 @@ for lay, sfx, lname in LAYERS:
         jb, ib = x.j0.values - j0, x.i0.values - i0
         DO0 = do_at(ox, zr, jb, ib, -x.z0.values)
         pct = np.interp(DO0, av_do, av_cdf)
+        Ez = np.interp(x.z0.values, Ez_c, Ez_v)          # expected DO at each crosser's starting depth
+        ww = x.w.values
+        DO0_mean = np.average(DO0, weights=ww)
         CR.append(pd.DataFrame(dict(layer=lay, season=r.season, sub_tag=r.sub_tag, w=x.w.values,
-                                    z0=x.z0.values, DO0=DO0, pct=pct)))
+                                    z0=x.z0.values, DO0=DO0, pct=pct, DOexp_z=Ez,
+                                    av_mean=av_mean, row=x.index.values)))   # row = index in crossings[_surf].p
         rows.append(dict(layer=lay, season=r.season, sub_tag=r.sub_tag, t0=r.t0, n=len(x),
                          av_DO_med=wq(av_do, av_w), DO0_med=wq(DO0, x.w.values),
-                         pct_mean=np.average(pct, weights=x.w.values)))
+                         pct_mean=np.average(pct, weights=x.w.values),
+                         av_mean=av_mean, av_std=av_std, DO0_mean=DO0_mean, anom=DO0_mean - av_mean,
+                         anom_depth=np.average(Ez, weights=ww) - av_mean,
+                         anom_horiz=np.average(DO0 - Ez, weights=ww),
+                         z_anom=(DO0_mean - av_mean) / av_std))
     print('STEP 1-3: %s done' % lname)
 T = pd.DataFrame(rows)
 C = pd.concat(CR, ignore_index=True)
@@ -156,7 +186,10 @@ for lay, _, lname in LAYERS:
     t = T[T.layer == lay]
     print('\n%s (release means, [min-max])' % lname)
     for col, lab in [('av_DO_med', 'available water median DO'), ('DO0_med', 'crossers median DO at origin'),
-                     ('pct_mean', 'crossers mean DO percentile')]:
+                     ('pct_mean', 'crossers mean DO percentile'), ('av_mean', 'available water MEAN DO'),
+                     ('DO0_mean', 'crossers MEAN DO at origin'), ('anom', 'ANOMALY (crossers - available)'),
+                     ('anom_depth', '  depth part'), ('anom_horiz', '  location part'),
+                     ('z_anom', 'anomaly / available std')]:
         s = ['%s %.2f [%.2f-%.2f]' % (se, t[t.season == se][col].mean(), t[t.season == se][col].min(),
                                        t[t.season == se][col].max()) for se in SEASONS]
         print('  %-32s %s   p=%.3f' % (lab, '   '.join(s), perm_p(t[col].values, (t.season == 'winter').values)))
@@ -206,3 +239,29 @@ fig.tight_layout()
 fig.savefig(out_dir / ('origin_do%s.png' % ETAG), dpi=200, transparent=True, bbox_inches='tight')
 plt.close(fig)
 print('\nSTEP 4: saved origin_do%s.png ->' % ETAG, out_dir)
+
+# ----------------------------------------------------------- STEP 3b fig ---
+TERMS = [('anom', 'anomaly\n(inflow - expected)'), ('anom_depth', 'depth part'), ('anom_horiz', 'location part')]
+fig, axs = plt.subplots(1, 2, figsize=(13, 5), sharey=True)
+for a_, (lay, _, lname) in enumerate(LAYERS):
+    ax = axs[a_]
+    t = T[T.layer == lay]
+    for k, (col, lab) in enumerate(TERMS):
+        for s_, se in enumerate(SEASONS):
+            v = t[t.season == se][col].values
+            xx = k + (s_ - 0.5) * 0.32
+            ax.scatter(xx + np.linspace(-0.05, 0.05, len(v)), v, color=SCOL[se], s=24, zorder=3,
+                       label=se if k == 0 else None)
+            ax.plot([xx - 0.12, xx + 0.12], [v.mean()] * 2, color=SCOL[se], lw=2.5)
+    ax.axhline(0, color='k', lw=0.8)
+    ax.set_xticks(range(len(TERMS))); ax.set_xticklabels([l for _, l in TERMS])
+    ax.set_title(lname, fontsize=11); ax.grid(axis='y', alpha=0.3)
+    if a_ == 0:
+        ax.set_ylabel('DO anomaly of the inflow at its origin [mg/L]\n(vs random draw from the available water)')
+        ax.legend(fontsize=9)
+fig.suptitle('%s: DO anomaly of water crossing pc_lj within 7 d, per release, 2024 fortnights%s'
+             % (args.gtx, '\nEXCLUDING origin zones: ' + ', '.join(EXCL) if EXCL else ''), fontsize=12)
+fig.tight_layout()
+fig.savefig(out_dir / ('origin_do_anom%s.png' % ETAG), dpi=200, transparent=True, bbox_inches='tight')
+plt.close(fig)
+print('saved origin_do_anom%s.png' % ETAG)

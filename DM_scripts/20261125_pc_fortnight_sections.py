@@ -12,8 +12,9 @@ Input (wb1_t0_xn11abbur00):
         snapshots (-lt hourly0), one box per fortnight:
             winter             pc_sp_cycle_2024.01.21_2024.02.04.nc
             late summer        pc_sp_cycle_2024.08.28_2024.09.12.nc
-            winter, low strat  pc_sp_cycle_2025.01.23_2025.02.07.nc (2025-01-23 -> 02-07;
-                               a case whose box is missing is skipped)
+            winter, low strat (2024)  pc_sp_cycle_2024.01.05_2024.01.20.nc (01-05 01:00 -> 01-21 01:00)
+            winter, low strat (2025)  pc_sp_cycle_2025.01.23_2025.02.07.nc (01-23 20:00 -> 02-07 13:00)
+            a case whose box is missing is skipped
     LO_output/extract/tef2/sect_df_wb1_pc1.p                             section u-faces
 Output: LO_output/DM_outs/20261125_pc_fortnight_sections/
 
@@ -60,7 +61,7 @@ GTX = 'wb1_t0_xn11abbur00'
 SECTS = ['pc_cp', 'pc_lj', 'pc_lp']   # west to east: the column order of every figure
 NAME = {'pc_lp': 'pc_lp (mouth)', 'pc_lj': 'pc_lj (middle)', 'pc_cp': 'pc_cp (Coupeville)'}
 BOX = {'winter': ('2024.01.21', '2024.02.04'), 'late summer': ('2024.08.28', '2024.09.12'),
-       'winter, low strat': ('2025.01.23', '2025.02.07')}
+       'winter, low strat (2024)': ('2024.01.05', '2024.01.20'), 'winter, low strat (2025)': ('2025.01.23', '2025.02.07')}
 CLOCK = 'pc_lj'                       # section whose Q sets the peak hours (as 20261116)
 MIN_RUN = 3                           # half-cycles shorter than this [h] are slack jitter
 RES = 'fortnight'                     # 'fortnight' (all hours) | 'godin' (at the peak hours)
@@ -112,7 +113,7 @@ D = {}
 print('STEP 1:')
 for _, r in picks.iterrows():
     if not (box_dir / ('pc_sp_cycle_%s_%s.nc' % BOX[r.season])).exists():
-        print('%-17s *** no box pc_sp_cycle_%s_%s.nc yet, skipped' % (r.season, *BOX[r.season]))
+        print('%-24s *** no box pc_sp_cycle_%s_%s.nc yet, skipped' % (r.season, *BOX[r.season]))
         continue
     D[r.season] = load_season(r.season, r.t0, r.t1)
     t = D[r.season]['time']
