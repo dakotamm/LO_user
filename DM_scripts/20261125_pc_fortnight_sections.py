@@ -10,8 +10,10 @@ Input (wb1_t0_xn11abbur00):
     LO_output/DM_outs/20261125_pc_seasonal_fortnights/picks.csv          season, t0, t1
     LO_output/extract/wb1_t0_xn11abbur00/box/pc_sp_cycle_<ds0>_<ds1>.nc  hourly ocean_his
         snapshots (-lt hourly0), one box per fortnight:
-            winter       pc_sp_cycle_2024.01.21_2024.02.04.nc
-            late summer  pc_sp_cycle_2024.08.28_2024.09.12.nc
+            winter             pc_sp_cycle_2024.01.21_2024.02.04.nc
+            late summer        pc_sp_cycle_2024.08.28_2024.09.12.nc
+            winter, low strat  pc_sp_cycle_2025.01.23_2025.02.07.nc (2025-01-23 -> 02-07;
+                               a case whose box is missing is skipped)
     LO_output/extract/tef2/sect_df_wb1_pc1.p                             section u-faces
 Output: LO_output/DM_outs/20261125_pc_fortnight_sections/
 
@@ -57,7 +59,8 @@ from lo_tools import Lfun, zfun
 GTX = 'wb1_t0_xn11abbur00'
 SECTS = ['pc_cp', 'pc_lj', 'pc_lp']   # west to east: the column order of every figure
 NAME = {'pc_lp': 'pc_lp (mouth)', 'pc_lj': 'pc_lj (middle)', 'pc_cp': 'pc_cp (Coupeville)'}
-BOX = {'winter': ('2024.01.21', '2024.02.04'), 'late summer': ('2024.08.28', '2024.09.12')}
+BOX = {'winter': ('2024.01.21', '2024.02.04'), 'late summer': ('2024.08.28', '2024.09.12'),
+       'winter, low strat': ('2025.01.23', '2025.02.07')}
 CLOCK = 'pc_lj'                       # section whose Q sets the peak hours (as 20261116)
 MIN_RUN = 3                           # half-cycles shorter than this [h] are slack jitter
 RES = 'fortnight'                     # 'fortnight' (all hours) | 'godin' (at the peak hours)
@@ -108,6 +111,9 @@ def load_season(season, t0, t1):
 D = {}
 print('STEP 1:')
 for _, r in picks.iterrows():
+    if not (box_dir / ('pc_sp_cycle_%s_%s.nc' % BOX[r.season])).exists():
+        print('%-17s *** no box pc_sp_cycle_%s_%s.nc yet, skipped' % (r.season, *BOX[r.season]))
+        continue
     D[r.season] = load_season(r.season, r.t0, r.t1)
     t = D[r.season]['time']
     print('%-11s %s: %d hours, %s to %s' % (r.season, BOX[r.season], len(t), t[0], t[-1]))

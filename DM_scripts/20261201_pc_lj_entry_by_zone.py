@@ -3,7 +3,7 @@ Where on Lovejoy (pc_lj) does bottom-third (-layer bot) or surface-third
 (-layer surf) inflow enter, depending on where in
 upper Saratoga it started?  Winter vs low-DO fortnight, 2024.
 
-Reads the bottom-third crossers from 20261201_pc_lj_bottom_source.py
+Reads the bottom-third crossers from 20261201_pc_lj_layer_source.py
 (crossings.p + summary.csv: same releases, same crossing rule: first
 outside -> inside step within 7 d, cs at the line <= -2/3), so it runs on the
 Mac in seconds.
@@ -63,7 +63,7 @@ p.add_argument('-layer', default='bot', choices=['bot', 'surf'])
 args = p.parse_args()
 
 Ldir = Lfun.Lstart(gridname='wb1')
-in_dir = Ldir['LOo'] / 'DM_outs' / '20261201_pc_lj_bottom_source' / args.gtx
+in_dir = Ldir['LOo'] / 'DM_outs' / '20261201_pc_lj_layer_source' / args.gtx
 out_dir = Ldir['LOo'] / 'DM_outs' / '20261201_pc_lj_entry_by_zone' / args.gtx
 Lfun.make_dir(out_dir)
 SFX = '' if args.layer == 'bot' else '_surf'

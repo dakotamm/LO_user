@@ -23,7 +23,7 @@ STEP 3  figure: winter | low-DO maps of the bottom-third crossers' tracks from
         tracks drawn = a volume-weighted random sample of -nmax per season.
         Under each map: crossing volume by starting-depth band and origin group.
 
-Output: LO_output/DM_outs/20261201_pc_lj_bottom_source/<gtx>/   (-layer surf: every name gets _surf)
+Output: LO_output/DM_outs/20261201_pc_lj_layer_source/<gtx>/   (-layer surf: every name gets _surf)
         crossings.p    per bottom-third crosser: release, season, cohort, group,
                        j0, i0, z0, band, w (m3), k_x (hour index of first frame
                        inside), lag_h (hours to the crossing), cs_x, plus the
@@ -33,8 +33,8 @@ Output: LO_output/DM_outs/20261201_pc_lj_bottom_source/<gtx>/   (-layer surf: ev
         tracks.png
 
 On apogee:
-  nohup python 20261201_pc_lj_bottom_source.py > pc_lj_bottom_source.log 2>&1 &
-  nohup python 20261201_pc_lj_bottom_source.py -layer surf > pc_lj_surf_source.log 2>&1 &
+  nohup python 20261201_pc_lj_layer_source.py > pc_lj_bot_source.log 2>&1 &
+  nohup python 20261201_pc_lj_layer_source.py -layer surf > pc_lj_surf_source.log 2>&1 &
 """
 import argparse
 import pickle
@@ -72,7 +72,7 @@ I_LJ = 60                   # rho column on the cove side of the pc_lj u-faces
 
 Ldir = Lfun.Lstart(gridname='wb1')
 red_dir = Ldir['LOo'] / 'DM_outs' / '20261013_pcsrc_reduce' / args.gtx
-out_dir = Ldir['LOo'] / 'DM_outs' / '20261201_pc_lj_bottom_source' / args.gtx
+out_dir = Ldir['LOo'] / 'DM_outs' / '20261201_pc_lj_layer_source' / args.gtx
 SFX = '' if args.layer == 'bot' else '_surf'
 LNAME = {'bot': 'bottom-third', 'surf': 'surface-third'}[args.layer]
 LCOND = {'bot': 'cs <= -2/3', 'surf': 'cs >= -1/3'}[args.layer]

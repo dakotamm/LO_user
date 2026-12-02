@@ -57,7 +57,8 @@ import matplotlib.pyplot as plt
 from lo_tools import Lfun
 
 GTX = 'wb1_t0_xn11abbur00'
-BOX = {'winter': ('2024.01.21', '2024.02.04'), 'late summer': ('2024.08.28', '2024.09.12')}
+BOX = {'winter': ('2024.01.21', '2024.02.04'), 'late summer': ('2024.08.28', '2024.09.12'),
+       'winter, low strat': ('2025.01.23', '2025.02.07')}
 EXT = [-122.74, -122.56, 48.19, 48.29]       # lon0, lon1, lat0, lat1
 COVE_CELL_LL = (-122.70878, 48.22710)        # pc_west, seeds the Whidbey water mask
 STATIONS = {'pc_west': (-122.70878, 48.22710), 'M5': (-122.582462, 48.245981)}
@@ -104,6 +105,9 @@ def load_season(season, t0, t1):
 D = {}
 print('STEP 1:')
 for _, r in picks.iterrows():
+    if not (box_dir / ('pc_sp_cycle_%s_%s.nc' % BOX[r.season])).exists():
+        print('%-17s *** no box pc_sp_cycle_%s_%s.nc yet, skipped' % (r.season, *BOX[r.season]))
+        continue
     D[r.season] = load_season(r.season, r.t0, r.t1)
     d = D[r.season]
     print('%-11s %d hours, %s to %s; window %d x %d rho cells, %d Whidbey water'
@@ -197,7 +201,7 @@ for season in R:
                  'at the pc_lj (thick line) daily peak flood / ebb hours (residual: all fortnight hours); '
                  'velocity in the surface / bottom third of the local water depth and the depth average'
                  % (season.upper(), r.t0.strftime('%Y-%m-%d %H:%M'), r.t1.strftime('%Y-%m-%d %H:%M'), GTX), fontsize=12)
-    fn = out_dir / ('maps_%s.png' % season.replace(' ', '_'))
+    fn = out_dir / ('maps_%s.png' % season.replace(', ', '_').replace(' ', '_'))
     fig.savefig(fn, dpi=200, bbox_inches='tight', transparent=True)
     plt.close(fig)
     print('saved %s' % fn)
