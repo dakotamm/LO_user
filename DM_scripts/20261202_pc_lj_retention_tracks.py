@@ -18,7 +18,11 @@ STEP 2  per release, from the pcsrc reduced file (20261013_pcsrc_reduce.py;
         Cached to retention_tracks.p (small: copy it to the Mac to replot).
 STEP 3  figure: smoothed tracks as in start_maps (-smooth h running mean of
         the jittered hourly cell centres, start + end kept), each segment
-        coloured by time inside [d] (scale 0 to -cmax); -nmax tracks per panel (random draw).
+        coloured by time inside [d] (scale 0 to -cmax). Only the parts of each
+        track inside pc_lj are drawn (each hourly step with either end inside, so
+        exits and re-entries reach the line); time outside is hidden. -full: the
+        whole 14 d path (start_maps window; -wide for that window without -full);
+        default window = inner cove; -nmax tracks per panel (random draw).
 
 Output: LO_output/DM_outs/20261202_pc_lj_retention_tracks/<gtx>/
         retention_tracks.p   cache (per particle J, I, T_in paths + start info)
@@ -56,6 +60,8 @@ p.add_argument('-days', type=float, default=14.0, help='tracking length shown [d
 p.add_argument('-cmax', type=float, default=7.0, help='top of the colour scale [d]')
 p.add_argument('-nmax', type=int, default=150, help='tracks drawn per panel (random draw); 0 = all')
 p.add_argument('-smooth', type=int, default=5, help='display running mean [hours]; 1 = none')
+p.add_argument('-full', action='store_true', help='draw the whole track, not just until the first exit')
+p.add_argument('-wide', action='store_true', help='start_maps window even without -full')
 p.add_argument('-redo', action='store_true', help='rebuild the cache from the reduced files')
 p.add_argument('-out_tag', default='', help='suffix on the output names (for tests)')
 args = p.parse_args()
@@ -135,14 +141,20 @@ print(ST.round(3).to_string(index=False))
 
 # ============================================================ STEP 3 ===
 ms, mc = R['spu'], R['cove']
-aa = [min(lon[ms].min(), lon[mc].min()) - 4 * dlon, lon[ms].max() + 4 * dlon,
-      min(lat[ms].min(), lat[mc].min()) - 4 * dlat, max(lat[ms].max(), lat[mc].max()) + 4 * dlat]
+if args.full or args.wide:          # start_maps window (cove + upper Saratoga)
+    aa = [min(lon[ms].min(), lon[mc].min()) - 4 * dlon, lon[ms].max() + 4 * dlon,
+          min(lat[ms].min(), lat[mc].min()) - 4 * dlat, max(lat[ms].max(), lat[mc].max()) + 4 * dlat]
+    FIGSIZE = (13, 8.6)
+else:                               # inner cove (inside pc_lj) + a few cells
+    aa = [lon[inside].min() - 3 * dlon, lon[inside].max() + 8 * dlon,
+          lat[inside].min() - 3 * dlat, lat[inside].max() + 3 * dlat]
+    FIGSIZE = (13, 7.4)
 sect_dir = Ldir['LOo'] / 'extract' / 'tef2' / 'sections_wb1_pc1'
 SECT = {sn: pickle.load(open(sect_dir / (sn + '.p'), 'rb')) for sn in ['pc_lj', 'pc_lp', 'sp_mid', 'skagit_sp']}
 LAND_COLOR = '#e8e4dc'
 CMAP, NORM = plt.cm.viridis, Normalize(0, args.cmax)
 
-fig, axs = plt.subplots(2, 2, figsize=(13, 8.6), layout='constrained', squeeze=False)
+fig, axs = plt.subplots(2, 2, figsize=FIGSIZE, layout='constrained', squeeze=False)
 for r_, (lay, lname) in enumerate(LAYERS):
     for c_, season in enumerate(SEASONS):
         ax = axs[r_, c_]
@@ -171,8 +183,13 @@ for r_, (lay, lname) in enumerate(LAYERS):
                 sm = uniform_filter1d(xy, args.smooth, axis=0, mode='nearest')
                 sm[0], sm[-1] = xy[0], xy[-1]          # keep the true start and end
                 xy = sm
-            segs.append(np.stack([xy[:-1], xy[1:]], axis=1))
-            cols.append(c['T_in'][:kv - 1, q] / 24)
+            sg, cl = np.stack([xy[:-1], xy[1:]], axis=1), c['T_in'][:kv - 1, q] / 24
+            if not args.full:                          # only hourly steps with an end inside pc_lj
+                iq = c['ins'][:kv, q]
+                keep = iq[:-1] | iq[1:]
+                sg, cl = sg[keep], cl[keep]
+            segs.append(sg)
+            cols.append(cl)
         lc = LineCollection(np.concatenate(segs), cmap=CMAP, norm=NORM, linewidths=0.6, alpha=0.7, zorder=8)
         lc.set_array(np.concatenate(cols))
         ax.add_collection(lc)
@@ -181,6 +198,7 @@ for r_, (lay, lname) in enumerate(LAYERS):
         pfun.dar(ax)
         ax.axis(aa)
         ax.tick_params(labelsize=8)
+        ax.xaxis.set_major_locator(plt.MaxNLocator(5))
         if r_ == 0:
             ax.set_xticklabels([])
         if c_ > 0:
@@ -192,7 +210,7 @@ for r_, (lay, lname) in enumerate(LAYERS):
 cb = fig.colorbar(plt.cm.ScalarMappable(norm=NORM, cmap=CMAP), ax=axs, shrink=0.6, pad=0.01,
                   extend='max' if args.cmax < args.days else 'neither')
 cb.set_label('time inside Lovejoy (pc_lj) [d]')
-fn_out = out_dir / ('retention_tracks%s.png' % args.out_tag)
+fn_out = out_dir / ('retention_tracks%s%s.png' % ('_full' if args.full else '', args.out_tag))
 fig.savefig(fn_out, dpi=200, transparent=True, bbox_inches='tight')
 plt.close(fig)
 print('STEP 3: saved', fn_out)
