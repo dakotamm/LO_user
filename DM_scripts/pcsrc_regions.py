@@ -132,3 +132,54 @@ def release_tide_vol(P, t0, Vseg, h, A, R):
         hh = h[P.j0.values[m], P.i0.values[m]]
         w[m] *= np.maximum(hh + zeta0, 0) / hh
     return w
+
+
+# ---------------------------------------------- upper-Saratoga zones ---
+# Named sub-zones of 'spu' for entry-by-origin work (2026-12-01, map from
+# 20261201_spu_zone_map.py). Applied IN ORDER (first match wins); every spu
+# cell gets exactly one zone. Edges follow geography, not lon/lat boxes:
+#   Oak Harbor    the bay north of the cove mouth: polygon closed by a line
+#                 across its entrance
+#   mouth         within Z_R_MOUTH km of the pc_lj midpoint (arc edge), plus
+#                 the shelf west of the Maylor Point tip (Z_LON_MAYLOR) that is
+#                 not Oak Harbor
+#   Skagit arm    east of the spit at Z_SKAGIT_LINE[0] and NE of the line from
+#                 that spit to the Camano shore (Z_SKAGIT_LINE[1])
+#   north shore   northern half shallower than Z_H_SHELF m in h SMOOTHED over
+#                 Z_SMOOTH cells (so the edge is a clean 20 m isobath, no
+#                 single-cell notches); includes Crescent Harbor
+#   south trough  south of a curved cross-channel line (Z_SOUTH_LON/LAT)
+#   central       the rest: the 30-60 m basin off the mouth
+ZNAMES = ['Oak Harbor', 'mouth', 'Skagit arm', 'north shore', 'south trough', 'central']
+Z_OAK = [(-122.70, 48.262), (-122.633, 48.268), (-122.633, 48.32), (-122.70, 48.32)]
+Z_MOUTH_XY = (-122.673, 48.234)          # pc_lj midpoint
+Z_R_MOUTH = 4.4                          # km
+Z_LON_MAYLOR = -122.633
+Z_SKAGIT_LINE = [(-122.557, 48.268), (-122.533, 48.250)]   # spit tip -> Camano shore
+Z_SMOOTH = 2.0                           # gaussian sigma [cells] for the shelf isobath
+Z_H_SHELF, Z_LAT_SHELF = 20.0, 48.245
+Z_SOUTH_LON = [-122.70, -122.63, -122.595, -122.565, -122.53, -122.45]
+Z_SOUTH_LAT = [48.222, 48.222, 48.226, 48.232, 48.238, 48.240]
+
+
+def spu_zones(lon, lat, h, R):
+    """(NR, NC) int: index into ZNAMES for upper-Saratoga cells, -1 elsewhere."""
+    oak = MplPath(Z_OAK).contains_points(np.c_[lon.ravel(), lat.ravel()]).reshape(lon.shape)
+    x0, y0 = Z_MOUTH_XY
+    dist = np.hypot((lon - x0) * 111.32 * np.cos(np.deg2rad(y0)), (lat - y0) * 111.32)
+    (ax_, ay_), (bx_, by_) = Z_SKAGIT_LINE
+    skagit = ((bx_ - ax_) * (lat - ay_) - (by_ - ay_) * (lon - ax_) > 0) & (lon > ax_)
+    # smoothed depth: normalized convolution over water cells only
+    from scipy.ndimage import gaussian_filter
+    wet = R['in_wb'] | R['cove']
+    hs = gaussian_filter(np.where(wet, h, 0.0), Z_SMOOTH) / np.maximum(gaussian_filter(wet.astype(float), Z_SMOOTH), 1e-6)
+    rules = [oak,
+             (dist < Z_R_MOUTH) | (lon < Z_LON_MAYLOR),
+             skagit,
+             (hs < Z_H_SHELF) & (lat > Z_LAT_SHELF),
+             lat < np.interp(lon, Z_SOUTH_LON, Z_SOUTH_LAT),
+             np.ones(lon.shape, dtype=bool)]
+    Z = np.full(lon.shape, -1, dtype=int)
+    for k, r in enumerate(rules):
+        Z[R['spu'] & (Z == -1) & r] = k
+    return Z
