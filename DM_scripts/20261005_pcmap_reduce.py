@@ -30,7 +30,8 @@ STARTING PROPERTIES PER PARTICLE (for partitioning later)
                  the ROMS history file at the release hour -- the same file the
                  tracker started from (Lfun.get_fn_list('hourly', ...)[start_hour]).
                  The tracker itself does not carry oxygen. Interpolated linearly
-                 in sigma (cs) within the particle's starting column.
+                 in z at the depth fraction cs (cs_depth.at_cs; it was sigma before
+                 2026-12-02 -- old files: run 20261202_fix_do0.py).
                  oxygen [mmol/m3] * 32/1000 = mg/L. NaN with -no_do.
 
 Per release also: still-inside and never-left curves for the whole cove and
@@ -56,6 +57,8 @@ import xarray as xr
 from pathlib import Path
 
 from lo_tools import Lfun
+
+import cs_depth
 
 p = argparse.ArgumentParser()
 p.add_argument('-gtx', default='wb1_t0_xn11abbur00')
@@ -135,14 +138,9 @@ def do_at_release(rel_dir, cs0, j0, i0, t_expect):
     if abs((t_his - t_expect) / pd.Timedelta(minutes=1)) > 1:
         raise ValueError('%s is at %s but the release starts at %s'
                          % (fn_his, t_his, t_expect))
-    s_rho = ds.s_rho.values                                  # -1 .. 0, ascending
-    ox = ds.oxygen.values[0][:, j0, i0]                      # (N, NP)
+    V = cs_depth.sigma_info(ds)
+    oxp = cs_depth.at_cs(ds.oxygen.values[0], cs0, j0, i0, ds.h.values, V)   # linear in z (fixed 2026-12-02)
     ds.close()
-    c = np.clip(cs0, s_rho[0], s_rho[-1])
-    k = np.clip(np.searchsorted(s_rho, c), 1, len(s_rho) - 1)
-    w = (c - s_rho[k - 1]) / (s_rho[k] - s_rho[k - 1])
-    n = np.arange(len(c))
-    oxp = (1 - w) * ox[k - 1, n] + w * ox[k, n]
     return oxp * 32 / 1000, fn_his
 
 

@@ -22,7 +22,7 @@ VOLUME EACH PARTICLE STANDS FOR (column vol)
 
 PER PARTICLE (DataFrame P)
   cohort, j0, i0, cs0, h0, z0, hab0, salt0, temp0, DO0, vol
-  DO0 [mg/L] from the history file at the release hour, interpolated in sigma
+  DO0 [mg/L] from the history file at the release hour, interpolated in z at cs (cs_depth; was sigma before 2026-12-02 -- run 20261202_fix_do0.py on old files)
   within the starting column (as in 20261005_pcmap_reduce.py); NaN with -no_do.
 
 HOURLY, every particle, full record (arrays shaped (nf, NP), same order as P)
@@ -53,6 +53,8 @@ import pandas as pd
 import xarray as xr
 
 from lo_tools import Lfun
+
+import cs_depth
 
 import pcsrc_regions as pr
 
@@ -108,14 +110,9 @@ def do_at_release(rel_dir, cs0, j0, i0, t_expect):
     if abs((t_his - t_expect) / pd.Timedelta(minutes=1)) > 1:
         raise ValueError('%s is at %s but the release starts at %s'
                          % (fn_his, t_his, t_expect))
-    s_rho = ds.s_rho.values
-    ox = ds.oxygen.values[0][:, j0, i0]
+    V = cs_depth.sigma_info(ds)
+    oxp = cs_depth.at_cs(ds.oxygen.values[0], cs0, j0, i0, ds.h.values, V)   # linear in z (fixed 2026-12-02)
     ds.close()
-    c = np.clip(cs0, s_rho[0], s_rho[-1])
-    k = np.clip(np.searchsorted(s_rho, c), 1, len(s_rho) - 1)
-    w = (c - s_rho[k - 1]) / (s_rho[k] - s_rho[k - 1])
-    n = np.arange(len(c))
-    oxp = (1 - w) * ox[k - 1, n] + w * ox[k, n]
     return oxp * 32 / 1000, fn_his
 
 

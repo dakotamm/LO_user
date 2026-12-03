@@ -5,9 +5,11 @@ not carry oxygen and the reduce only stores it at release (DO0), so this is a
 separate pass. Runs on apogee next to the history files.
 
 For each hour of each release, every particle with a valid position gets the
-oxygen of its reduced cell (J, I), interpolated linearly in sigma at its cs --
-the same rule as DO0 in the reduce, so DO[0] reproduces DO0 (checked and
-printed). oxygen [mmol/m3] * 32/1000 = mg/L.
+oxygen of its reduced cell (J, I), interpolated linearly in z at its depth
+fraction cs (cs_depth.at_cs). FIXED 2026-12-02: it used to interpolate at
+s_rho = cs, which is the wrong level (up to ~5 mg/L off near the bed); files
+written before then are wrong -- rerun with -clobber. DO[0] is checked against
+the reduce's DO0, which agrees only after 20261202_fix_do0.py. oxygen [mmol/m3] * 32/1000 = mg/L.
 
 EFFICIENT ORDER: releases overlap in time (one every ~3 lunar days, each 15 d
 long), so the history files are walked ONCE in time order and each hour is
@@ -33,6 +35,8 @@ import pandas as pd
 import xarray as xr
 
 from lo_tools import Lfun
+
+import cs_depth
 
 p = argparse.ArgumentParser()
 p.add_argument('-gtx', default='wb1_t0_xn11abbur00')
@@ -80,13 +84,16 @@ print('%d history files to read' % len(hours))
 sys.stdout.flush()
 
 tic = time.time()
+V = None
 for nh, T in enumerate(hours):
     k = int((T - day0) / pd.Timedelta(hours=1))
     ds = xr.open_dataset(fn_list[k])
     t_his = pd.Timestamp(ds.ocean_time.values[0])
     if abs((t_his - T) / pd.Timedelta(minutes=1)) > 1:
         raise ValueError('%s is at %s, expected %s' % (fn_list[k], t_his, T))
-    s_rho = ds.s_rho.values
+    if V is None:
+        V = cs_depth.sigma_info(ds)
+        hgrid = ds.h.values
     ox = ds.oxygen.values[0]                                   # (N, NR, NC)
     ds.close()
     for r in rel.values():
@@ -97,12 +104,7 @@ for nh, T in enumerate(hours):
         ok = (j >= 0) & (r['CS'][kf] > -32768)
         if not ok.any():
             continue
-        c = np.clip(r['CS'][kf][ok] / 10000, s_rho[0], s_rho[-1])
-        col = ox[:, j[ok], i[ok]]                              # (N, n_ok)
-        kk = np.clip(np.searchsorted(s_rho, c), 1, len(s_rho) - 1)
-        w = (c - s_rho[kk - 1]) / (s_rho[kk] - s_rho[kk - 1])
-        n = np.arange(len(c))
-        r['DO'][kf, ok] = ((1 - w) * col[kk - 1, n] + w * col[kk, n]) * 32 / 1000
+        r['DO'][kf, ok] = cs_depth.at_cs(ox, r['CS'][kf][ok] / 10000, j[ok], i[ok], hgrid, V) * 32 / 1000
     if nh % 100 == 0:
         print('  %s  (%d/%d, %.0f s)' % (T, nh + 1, len(hours), time.time() - tic))
         sys.stdout.flush()

@@ -51,6 +51,7 @@ import xarray as xr
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
 
 from lo_tools import Lfun, zrfun
 
@@ -253,9 +254,9 @@ for ax, series, ylab in panels:
     ax.set_ylabel(ylab)
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8, loc='lower left', ncol=2)
-axs[0].text(pd.Timestamp(FORTNIGHTS['winter'][0]), 1, ' winter', transform=axs[0].get_xaxis_transform(),
+axs[0].text(mdates.date2num(pd.Timestamp(FORTNIGHTS['winter'][0])), 1, ' winter', transform=axs[0].get_xaxis_transform(),
             va='top', fontsize=8, color='0.35')
-axs[0].text(pd.Timestamp(FORTNIGHTS['low DO'][0]), 1, ' low DO', transform=axs[0].get_xaxis_transform(),
+axs[0].text(mdates.date2num(pd.Timestamp(FORTNIGHTS['low DO'][0])), 1, ' low DO', transform=axs[0].get_xaxis_transform(),
             va='top', fontsize=8, color='0.35')
 axs[1].set_xlabel('release time (%d)' % args.year)
 fig.suptitle('%s: bottom-third DO anomaly at Lovejoy (pc_lj) per pcsrc release\n'

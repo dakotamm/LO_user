@@ -6,7 +6,8 @@ The tracker does not carry oxygen, so DO is SAMPLED from the model:
   DO_tau   25-h mean of the pc_cove_o2 box oxygen (hourly, 2025) over the tidal
            day centred on tau, at the particle's tidal-day-mean position and
            height at tau (20261013_pcmap_tidalday_reduce.py): nearest wet box
-           cell, nearest s_rho layer to its mean cs. Tidally averaged DO at the
+           cell, rho level nearest its mean cs in depth fraction (was
+           floor((cs+1)*N) before 2026-12-02, which assumed even levels). Tidally averaged DO at the
            tidally averaged position -- not the DO the particle saw hour by hour.
   DO0      DO at the particle's release position and hour (20261005_pcmap_reduce.py)
   dDO      DO_tau - DO0
@@ -40,6 +41,7 @@ import matplotlib.pyplot as plt
 from scipy.ndimage import distance_transform_edt
 
 from lo_tools import Lfun
+import cs_depth
 from pcmap_regions import regions, QNAMES
 from pcmap_tidalday import load, dist_to_mouth, landmarks
 
@@ -85,6 +87,8 @@ blon, blat = ds.lon_rho.values, ds.lat_rho.values
 bwet = ds.mask_rho.values == 1
 bjn, bin_ = distance_transform_edt(~bwet, return_distances=False, return_indices=True)
 NZ = ds.sizes['s_rho']
+VS = cs_depth.sigma_info(ds)
+BH = ds.h.values
 ot = pd.to_datetime(ds.ocean_time.values)
 it0 = np.searchsorted(ot, pd.Timestamp('2025-01-01'))
 it1 = np.searchsorted(ot, pd.Timestamp('2026-01-01'))
@@ -100,7 +104,7 @@ for (r, tau), a in A.groupby(['rel', 'tau']):
     i = np.clip(np.round((a.lon_tau.values - blon[0, 0]) / (blon[0, 1] - blon[0, 0])).astype(int), 0, blon.shape[1] - 1)
     j = np.clip(np.round((a.lat_tau.values - blat[0, 0]) / (blat[1, 0] - blat[0, 0])).astype(int), 0, blat.shape[0] - 1)
     j, i = bjn[j, i], bin_[j, i]
-    kz = np.clip(np.floor((a.cs_tau.values + 1) * NZ).astype(int), 0, NZ - 1)
+    kz = cs_depth.level_index(a.cs_tau.values, BH[j, i], VS)        # nearest level in depth fraction (fixed 2026-12-02)
     A.loc[a.index, 'DO_tau'] = F[kz, j, i]
 A['dDO'] = A.DO_tau - A.DO0
 print('DO_tau missing %.4f' % A.DO_tau.isna().mean())
