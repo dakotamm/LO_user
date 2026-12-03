@@ -35,6 +35,8 @@ STEP 4  -color exit: each visit inside pc_lj (release -> exit, or re-entry ->
           -ref sect   whole section: one number per release
           -ref layer  the third of the column the particle exits in (thirds of
                       the 30 s-levels; exit cs <= -2/3 bottom, >= -1/3 surface)
+        exit_do.p also keeps the same averages over the cells flowing OUT
+        (out_sect, out_bot/mid/surf) for 20261202_pc_lj_residence_map.py.
         Visits with no exit inside the window (or past the end of the box) are
         grey. RdBu, red = lower DO than the inflow, +- -vmax mg/L.
 
@@ -44,6 +46,8 @@ Output: LO_output/DM_outs/20261202_pc_lj_retention_tracks/<gtx>/
                              inside at 1/3/7/14 d, mean time inside
         retention_tracks.png
         retention_exitDO_<sect|layer>.png   (-color exit; needs the boxes)
+        exit_do.p            (-color exit) per particle first-exit DO, exit
+                             third and frame + the inflow references
 
 On apogee (reduced files are there):
   nohup python 20261202_pc_lj_retention_tracks.py > pc_lj_retention_tracks.log 2>&1 &
@@ -198,6 +202,10 @@ if args.color == 'exit':
         ref = dict(sect=float((qin * ox).sum() / qin.sum()))
         for lay, ks in [('bot', slice(0, 10)), ('mid', slice(10, 20)), ('surf', slice(20, 30))]:
             ref[lay] = float((qin[:, ks] * ox[:, ks]).sum() / qin[:, ks].sum())
+        qout = np.where(q > 0, q, 0.0)                       # same, for the water flowing OUT
+        ref['out_sect'] = float((qout * ox).sum() / qout.sum())
+        for lay, ks in [('bot', slice(0, 10)), ('mid', slice(10, 20)), ('surf', slice(20, 30))]:
+            ref['out_' + lay] = float((qout[:, ks] * ox[:, ks]).sum() / qout[:, ks].sum())
         REFS[season] = ref
         print('STEP 4: %s mean inflowing DO at pc_lj [mg/L]: ' % season
               + ', '.join('%s %.2f' % kv for kv in ref.items()))
@@ -249,6 +257,18 @@ if args.color == 'exit':
               % (season, lay, len(ev), ok.sum(), np.average(DOe[ok], weights=wv),
                  np.average(ANOM['sect'][ok], weights=wv), np.average(ANOM['layer'][ok], weights=wv),
                  '/'.join('%.2f' % (wv[xlay[ok] == x].sum() / wv.sum()) for x in ['bot', 'mid', 'surf'])))
+
+    # per-particle FIRST exit, for 20261202_pc_lj_residence_map.py
+    EX = {'refs': REFS}
+    for key, c in C.items():
+        ev, npart = c['exit_ev'], len(c['w'])
+        first = ~pd.Series(ev[:, 0]).duplicated().values
+        d = dict(DO=np.full(npart, np.nan), lay=np.full(npart, '', dtype=object), k=np.full(npart, -1))
+        q_ = ev[first, 0]
+        d['DO'][q_], d['lay'][q_], d['k'][q_] = c['exit_DO'][first], c['exit_lay'][first], ev[first, 1]
+        EX[key] = d
+    pickle.dump(EX, open(out_dir / ('exit_do%s.p' % args.out_tag), 'wb'))
+    print('STEP 4: saved', out_dir / ('exit_do%s.p' % args.out_tag))
 
 # ============================================================ STEP 3 ===
 ms, mc = R['spu'], R['cove']
