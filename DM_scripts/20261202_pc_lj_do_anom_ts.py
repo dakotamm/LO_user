@@ -235,8 +235,7 @@ print('all %d releases: inflow tot %+.2f loc %+.2f | outflow %+.2f'
 
 INK, C_IN, C_LOC, C_OUT = '#222222', '#2a78d6', '#8fb8e8', '#e8000d'
 fig, axs = plt.subplots(2, 1, figsize=(13, 7.5), sharex=True)
-panels = [(axs[0], [('anom_in_tot', C_IN, 'total (DO at origin - upper-SP mean)', 2.0),
-                    ('anom_in_loc', C_LOC, 'location part (vs same depth)', 1.4)],
+panels = [(axs[0], [('anom_in_tot', C_IN, 'DO at origin - upper-SP mean DO at release', 2.0)],
            'INFLOW, bottom third at pc_lj\n(origin DO anomaly) [mg/L]'),
           (axs[1], [('anom_out', C_OUT, 'DO at first exit - outflowing DO in exit third', 2.0)],
            'OUTFLOW, bottom-third starters\n(exit DO anomaly) [mg/L]')]

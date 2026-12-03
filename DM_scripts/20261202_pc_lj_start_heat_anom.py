@@ -15,7 +15,10 @@ Default pools every release of the fortnight; -first_flood = first flood
 release only. Reads crossings[_surf].p (20261201_pc_lj_layer_source.py) +
 crossers_ex_outercove.p (20261201_pc_lj_origin_do.py), joined on row.
 
-Output: LO_output/DM_outs/20261202_pc_lj_start_heat/<gtx>/start_heat_anom_<tot|loc|dep>[_ff].png
+-bot_only True: bottom third only, 2x1 with winter on top of low DO; outputs
+get _bot.
+
+Output: LO_output/DM_outs/20261202_pc_lj_start_heat/<gtx>/start_heat_anom_<tot|loc|dep>[_bot][_ff].png
 
 run 20261202_pc_lj_start_heat_anom.py
 run 20261202_pc_lj_start_heat_anom.py -first_flood True
@@ -40,6 +43,8 @@ p = argparse.ArgumentParser()
 p.add_argument('-gtx', default='wb1_t0_xn11abbur00')
 p.add_argument('-first_flood', type=Lfun.boolean_string, default=False)
 p.add_argument('-anom', default='all', choices=['tot', 'loc', 'dep', 'all'])
+p.add_argument('-bot_only', type=Lfun.boolean_string, default=False,
+               help='bottom third only, seasons stacked (winter over low DO)')
 p.add_argument('-vmax', type=float, default=3.0, help='colour scale +/- [mg/L]')
 args = p.parse_args()
 
@@ -89,9 +94,13 @@ def subset(lay, season):
 
 
 for anom in (['tot', 'loc', 'dep'] if args.anom == 'all' else [args.anom]):
-    fig, axs = plt.subplots(2, 2, figsize=(13, 8.6), layout='constrained')
-    for r_, (sfx, lay, lname) in enumerate(LAYERS):
-        for c_, season in enumerate(SEASONS):
+    if args.bot_only:
+        fig, axs = plt.subplots(2, 1, figsize=(7.4, 8.6), layout='constrained', squeeze=False)
+        PANELS = [(r_, 0, LAYERS[1], season) for r_, season in enumerate(SEASONS)]
+    else:
+        fig, axs = plt.subplots(2, 2, figsize=(13, 8.6), layout='constrained')
+        PANELS = [(r_, c_, lyr, season) for r_, lyr in enumerate(LAYERS) for c_, season in enumerate(SEASONS)]
+    for r_, c_, (sfx, lay, lname), season in PANELS:
             ax = axs[r_, c_]
             c = subset(lay, season)
             c['A'] = {'tot': c.DO0 - c.av_mean, 'loc': c.DO0 - c.DOexp_z, 'dep': c.DOexp_z - c.av_mean}[anom]
@@ -117,18 +126,26 @@ for anom in (['tot', 'loc', 'dep'] if args.anom == 'all' else [args.anom]):
             pfun.dar(ax)
             ax.axis(aa)
             ax.tick_params(labelsize=8)
+            stag = '%s (%s)' % (season, FIRST[season] if args.first_flood else '%d releases' % NREL[season])
             if r_ == 0:
                 ax.set_xticklabels([])
-                ax.set_title('%s (%s)' % (season, FIRST[season] if args.first_flood
-                                          else '%d releases' % NREL[season]), fontsize=12)
-            if c_ == 1:
-                ax.set_yticklabels([])
-            if c_ == 0:
-                ax.set_ylabel(lname, fontsize=12)
+            if args.bot_only:
+                ax.set_ylabel(stag, fontsize=12)
+                if r_ == 0:
+                    ax.set_title(lname, fontsize=12)
+            else:
+                if r_ == 0:
+                    ax.set_title(stag, fontsize=12)
+                if c_ == 1:
+                    ax.set_yticklabels([])
+                if c_ == 0:
+                    ax.set_ylabel(lname, fontsize=12)
             print('%-3s %-13s %-7s n=%4d columns=%3d  mean %+.2f' % (anom, lname, season, len(c), len(col), mA))
-    cb = fig.colorbar(plt.cm.ScalarMappable(norm=NORM, cmap=CMAP), ax=axs, shrink=0.6, pad=0.01, extend='both')
+    cb = fig.colorbar(plt.cm.ScalarMappable(norm=NORM, cmap=CMAP), ax=axs, shrink=0.6 if not args.bot_only else 0.5,
+                      pad=0.01, extend='both')
     cb.set_label(ALAB[anom])
-    fn = out_dir / ('start_heat_anom_%s%s.png' % (anom, '_ff' if args.first_flood else ''))
+    fn = out_dir / ('start_heat_anom_%s%s%s.png' % (anom, '_bot' if args.bot_only else '',
+                                                    '_ff' if args.first_flood else ''))
     fig.savefig(fn, dpi=200, transparent=True, bbox_inches='tight')
     plt.close(fig)
     print('saved', fn)

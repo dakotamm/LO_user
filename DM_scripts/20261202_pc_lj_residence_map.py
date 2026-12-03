@@ -28,6 +28,7 @@ on the Mac.
 Output: LO_output/DM_outs/20261202_pc_lj_residence_map/<gtx>/residence_map_<first|total>.png
 
 run 20261202_pc_lj_residence_map.py
+run 20261202_pc_lj_residence_map.py -bot_only True
 """
 import argparse
 import pickle
@@ -48,6 +49,8 @@ p = argparse.ArgumentParser()
 p.add_argument('-gtx', default='wb1_t0_xn11abbur00')
 p.add_argument('-metric', default='all', choices=['first', 'total', 'exit', 'anom_sect', 'anom_layer', 'anom_out', 'all'])
 p.add_argument('-cmax', type=float, default=7.0, help='top of the colour scale [d]')
+p.add_argument('-bot_only', type=Lfun.boolean_string, default=False,
+               help='bottom third only, winter above low DO; outputs get _bot')
 p.add_argument('-vmax', type=float, default=3.0, help='anomaly colour limit +- [mg/L]')
 args = p.parse_args()
 
@@ -112,9 +115,15 @@ if EX is None:
 
 for metric in METRICS:
     CMAP, NORM, EXT = SCALE[metric]
-    fig, axs = plt.subplots(2, 2, figsize=(13, 7.4), layout='constrained', squeeze=False)
-    for r_, (lay, lname) in enumerate(LAYERS):
-        for c_, season in enumerate(SEASONS):
+    if args.bot_only:               # bottom third only, seasons stacked
+        PANELS = [(r_, 0, 'bot', 'bottom third', sn) for r_, sn in enumerate(SEASONS)]
+        fig, axs = plt.subplots(2, 1, figsize=(7.6, 7.4), layout='constrained', squeeze=False)
+    else:
+        PANELS = [(r_, c_, lay, lname, sn) for r_, (lay, lname) in enumerate(LAYERS)
+                  for c_, sn in enumerate(SEASONS)]
+        fig, axs = plt.subplots(2, 2, figsize=(13, 7.4), layout='constrained', squeeze=False)
+    if True:
+        for r_, c_, lay, lname, season in PANELS:
             ax = axs[r_, c_]
             c = C[(season, lay)]
             j0, i0 = c['J'][0].astype(int), c['I'][0].astype(int)
@@ -145,17 +154,23 @@ for metric in METRICS:
             ax.xaxis.set_major_locator(plt.MaxNLocator(5))
             if r_ == 0:
                 ax.set_xticklabels([])
-                ax.set_title('%s (%s)' % (season, c['sub_tag']), fontsize=12)
-            if c_ > 0:
-                ax.set_yticklabels([])
-            if c_ == 0:
-                ax.set_ylabel(lname, fontsize=12)
+            if args.bot_only:
+                ax.set_ylabel('%s (%s)' % (season, c['sub_tag']), fontsize=12)
+                if r_ == 0:
+                    ax.set_title('bottom third', fontsize=12)
+            else:
+                if r_ == 0:
+                    ax.set_title('%s (%s)' % (season, c['sub_tag']), fontsize=12)
+                if c_ > 0:
+                    ax.set_yticklabels([])
+                if c_ == 0:
+                    ax.set_ylabel(lname, fontsize=12)
             print('%-7s %-4s %-10s mean %.2f, cells %d' % (season, lay, metric, mean, (den > 0).sum()))
     cb = fig.colorbar(plt.cm.ScalarMappable(norm=NORM, cmap=CMAP), ax=axs, shrink=0.6, pad=0.01, extend=EXT)
     cb.set_label(CBLAB[metric])
     if metric == 'exit':
         cb.ax.axhline(dob.DO_MIN, color=dob.HYPOX, lw=2)
-    fn = out_dir / ('residence_map_%s.png' % metric)
+    fn = out_dir / ('residence_map_%s%s.png' % (metric, '_bot' if args.bot_only else ''))
     fig.savefig(fn, dpi=200, transparent=True, bbox_inches='tight')
     plt.close(fig)
     print('saved', fn)

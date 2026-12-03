@@ -374,7 +374,7 @@ if fn_fort.is_file():
 else:
     print('*** no %s -- fortnight-shaded stack skipped' % fn_fort)
     FORT = []
-FORT_GREY = '#e3e3e3'   # explicit tint, not alpha (transparent=True, see p_do)
+FORT_GREY = '#c4c4c4'   # explicit tint, not alpha (transparent=True, see p_do)
 
 
 def build(panels, h_per_panel, tag, months=None, spans=()):

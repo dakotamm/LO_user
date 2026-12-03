@@ -18,7 +18,10 @@ column is coloured, zeros included.
 Reads crossings[_surf].p + summary[_surf].csv from 20261201_pc_lj_layer_source.py,
 so it runs on the Mac.
 
-Output: LO_output/DM_outs/20261202_pc_lj_start_heat/<gtx>/start_heat_<metric>[_ff].png
+-bot_only True: bottom third only, 2x1 with winter on top of low DO (colour
+range from the bottom panels); outputs get _bot.
+
+Output: LO_output/DM_outs/20261202_pc_lj_start_heat/<gtx>/start_heat_<metric>[_bot][_ff].png
 
 run 20261202_pc_lj_start_heat.py
 run 20261202_pc_lj_start_heat.py -first_flood True
@@ -45,6 +48,8 @@ p.add_argument('-gtx', default='wb1_t0_xn11abbur00')
 p.add_argument('-first_flood', type=Lfun.boolean_string, default=False)
 p.add_argument('-metric', default='all', choices=['share', 'pct', 'count', 'all'])
 p.add_argument('-vmin', type=float, default=0.03, help='share: lowest value on the colour scale [%%]')
+p.add_argument('-bot_only', type=Lfun.boolean_string, default=False,
+               help='bottom third only, seasons stacked (winter over low DO)')
 p.add_argument('-vmax', type=float, default=5.0, help='share: highest value on the colour scale [%%]')
 args = p.parse_args()
 
@@ -106,13 +111,17 @@ def make_fig(metric):
         CMAP, NORM, ext = cmocean.cm.matter, LogNorm(args.vmin, args.vmax), 'both'
     else:
         vmx = max(np.nanpercentile(column_value(subset(sfx, sn), sn, metric).values, 99)
-                  for sfx, _ in LAYERS for sn in SEASONS)
+                  for sfx, _ in (LAYERS[1:] if args.bot_only else LAYERS) for sn in SEASONS)
         CMAP, NORM, ext = cmocean.cm.matter, Normalize(0, vmx), 'max'
 
 
-    fig, axs = plt.subplots(2, 2, figsize=(13, 8.6), layout='constrained')
-    for r_, (sfx, lname) in enumerate(LAYERS):
-        for c_, season in enumerate(SEASONS):
+    if args.bot_only:
+        fig, axs = plt.subplots(2, 1, figsize=(7.4, 8.6), layout='constrained', squeeze=False)
+        PANELS = [(r_, 0, LAYERS[1], season) for r_, season in enumerate(SEASONS)]
+    else:
+        fig, axs = plt.subplots(2, 2, figsize=(13, 8.6), layout='constrained')
+        PANELS = [(r_, c_, lyr, season) for r_, lyr in enumerate(LAYERS) for c_, season in enumerate(SEASONS)]
+    for r_, c_, (sfx, lname), season in PANELS:
             ax = axs[r_, c_]
             x = subset(sfx, season)
             share = column_value(x, season, metric)
@@ -134,19 +143,27 @@ def make_fig(metric):
             pfun.dar(ax)
             ax.axis(aa)
             ax.tick_params(labelsize=8)
+            stag = '%s (%s)' % (season, FIRST[season] if args.first_flood else '%d releases' % NREL[season])
             if r_ == 0:
                 ax.set_xticklabels([])
-                ax.set_title('%s (%s)' % (season, FIRST[season] if args.first_flood
-                                          else '%d releases' % NREL[season]), fontsize=12)
-            if c_ == 1:
-                ax.set_yticklabels([])
-            if c_ == 0:
-                ax.set_ylabel(lname, fontsize=12)
+            if args.bot_only:
+                ax.set_ylabel(stag, fontsize=12)
+                if r_ == 0:
+                    ax.set_title(lname, fontsize=12)
+            else:
+                if r_ == 0:
+                    ax.set_title(stag, fontsize=12)
+                if c_ == 1:
+                    ax.set_yticklabels([])
+                if c_ == 0:
+                    ax.set_ylabel(lname, fontsize=12)
             print('%-6s %-13s %-7s n=%4d  max=%.2f  mean=%.2f' % (metric, lname, season, len(x),
                                                                share.max(), share.mean()))
-    cb = fig.colorbar(plt.cm.ScalarMappable(norm=NORM, cmap=CMAP), ax=axs, shrink=0.6, pad=0.01, extend=ext)
+    cb = fig.colorbar(plt.cm.ScalarMappable(norm=NORM, cmap=CMAP), ax=axs, shrink=0.5 if args.bot_only else 0.6,
+                      pad=0.01, extend=ext)
     cb.set_label(LABEL[metric])
-    fn = out_dir / ('start_heat_%s%s.png' % (metric, '_ff' if args.first_flood else ''))
+    fn = out_dir / ('start_heat_%s%s%s.png' % (metric, '_bot' if args.bot_only else '',
+                                               '_ff' if args.first_flood else ''))
     fig.savefig(fn, dpi=200, transparent=True, bbox_inches='tight')
     plt.close(fig)
     print('saved', fn)
