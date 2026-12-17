@@ -213,13 +213,13 @@ if not args.plot_only:
               % (fn.stem, t0.strftime('%m-%d %H:%M'), row['n_in'], row.get('anom_in_tot', np.nan),
                  row.get('anom_in_loc', np.nan), row.get('n_out', 0), row.get('anom_out', np.nan)), flush=True)
 
-    TS = pd.read_csv(fn_part, parse_dates=['t0']).drop_duplicates('sub_tag', keep='last')
+    TS = pd.read_csv(fn_part).drop_duplicates('sub_tag', keep='last'); TS['t0'] = pd.to_datetime(TS.t0, format='mixed')
     TS = TS.sort_values('t0').reset_index(drop=True)
     TS.to_csv(fn_csv, index=False, float_format='%.5g')
     print('STEP 2: saved', fn_csv)
 
 # ================================================================ STEP 3 ===
-TS = pd.read_csv(fn_csv, parse_dates=['t0'])
+TS = pd.read_csv(fn_csv); TS['t0'] = pd.to_datetime(TS.t0, format='mixed')
 for se, st in FIRST_F.items():
     r = TS[TS.sub_tag == st]
     if len(r):
@@ -252,7 +252,7 @@ for ax, series, ylab in panels:
         ax.plot(TS.t0, TS[col], '-', color=c, lw=lw * 0.5, alpha=0.7)
     ax.set_ylabel(ylab)
     ax.grid(alpha=0.3)
-    ax.legend(fontsize=8, loc='lower left', ncol=2)
+    ax.legend(fontsize=8, loc='lower left', bbox_to_anchor=(0, 1.0), ncol=2, frameon=False)
 axs[0].text(mdates.date2num(pd.Timestamp(FORTNIGHTS['winter'][0])), 1, ' winter', transform=axs[0].get_xaxis_transform(),
             va='top', fontsize=8, color='0.35')
 axs[0].text(mdates.date2num(pd.Timestamp(FORTNIGHTS['low DO'][0])), 1, ' low DO', transform=axs[0].get_xaxis_transform(),

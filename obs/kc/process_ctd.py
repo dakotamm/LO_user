@@ -11,7 +11,7 @@ Finalized for public use: 2025/09/04
 
 Written by: Dakota Mascarenas
 
-Most recent update: 2026/05/01
+Most recent update: 2026/12/11
 
 """
 
@@ -110,7 +110,9 @@ big_df_use6['time'] = big_df_use6['time'].dt.tz_localize('Etc/GMT+8').dt.tz_conv
 # Create unique cast IDs (cid).
 big_df_use6['cid'] = np.nan
 big_df_use7 = big_df_use6.copy()
-big_df_use7['unique_date_location'] = big_df_use7['Locator'] + (big_df_use7['time'].dt.year).astype(str) + (big_df_use7['time'].dt.month).astype(str) + (big_df_use7['time'].dt.day).astype(str)
+# Zero-padded YYYYMMDD so dates cannot collide (unpadded year+month+day made e.g. 2019-01-14 and
+# 2019-11-04 both '2019114', merging two casts at the same station under one cid).
+big_df_use7['unique_date_location'] = big_df_use7['Locator'] + big_df_use7['time'].dt.strftime('%Y%m%d')
 c = 0
 for pid in big_df_use7['unique_date_location'].unique(): # profile ID is unique identifier
     big_df_use7.loc[big_df_use7['unique_date_location'] == pid, 'cid'] = c

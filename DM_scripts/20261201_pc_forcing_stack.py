@@ -377,7 +377,84 @@ else:
 FORT_GREY = '#c4c4c4'   # explicit tint, not alpha (transparent=True, see p_do)
 
 
-def build(panels, h_per_panel, tag, months=None, spans=()):
+# Bottom-third DO anomalies at Lovejoy (pc_lj), one value per pcsrc release
+# (ebb E_ / flood F_), from 20261202_pc_lj_do_anom_ts.py -> do_anom_ts.csv:
+#   anom_in_tot  inflow: DO at origin of bottom-third crossers - upper-SP mean DO
+#   anom_out     outflow: DO at first exit - outflowing DO in the exit third
+# Plotted at the release time t0; colours/markers as in that script's figure.
+fn_anom = (Ldir['LOo'] / 'DM_outs' / '20261202_pc_lj_do_anom_ts'
+           / args.gtagex / 'do_anom_ts.csv')
+if fn_anom.is_file():
+    AN = pd.read_csv(fn_anom)
+    AN['t0'] = pd.to_datetime(AN.t0, format='mixed')
+    AN = AN[(AN.t0 >= t[0]) & (AN.t0 <= t[-1] + pd.Timedelta('1D'))]
+else:
+    print('*** no %s -- anomaly panels skipped' % fn_anom)
+    AN = pd.DataFrame(columns=['t0', 'sub_tag', 'anom_in_tot', 'anom_out'])
+
+
+def _p_anom(ax, col, c, ylab):
+    # styled like p_wind: positive anomaly blue, negative red, grey line
+    x, y = AN.t0, AN[col].astype(float)
+    ax.fill_between(x, 0, y, where=y >= 0, color='#8fb8db', lw=0,
+                    interpolate=True)
+    ax.fill_between(x, 0, y, where=y < 0, color='#e08b8b', lw=0,
+                    interpolate=True)
+    ax.plot(x, y, color='0.45', lw=0.9)
+    ax.axhline(0, color='k', lw=0.8)
+    ax.set_ylabel(ylab, fontsize=FS)
+    # same y range on the inflow and outflow panels (set_ylim also switches
+    # off the per-panel autoscale in build())
+    lo = float(AN[['anom_in_tot', 'anom_out']].min().min())
+    hi = float(AN[['anom_in_tot', 'anom_out']].max().max())
+    pad = 0.05 * (hi - lo)
+    ax.set_ylim(lo - pad, hi + pad)
+
+
+def p_anom_in(ax):
+    _p_anom(ax, 'anom_in_tot', '#2a78d6',
+            'bottom-third\ninflow DO anomaly\n[mg L$^{-1}$]')
+
+
+def p_anom_out(ax):
+    _p_anom(ax, 'anom_out', '#e8000d',
+            'bottom-third\noutflow DO anomaly\n[mg L$^{-1}$]')
+
+
+# Retention at Lovejoy, one value per release: w-weighted (release_tide_vol)
+# mean time to FIRST exit from pc_lj of the cove-cohort particles starting
+# inside pc_lj in the bottom third (cs0 <= -2/3), censored at 14 d -- the
+# 20261202_pc_lj_residence_map.py 'first' metric. From exits.p
+# (20261202_pc_lj_out_do_box.py), which holds only the particles that DID
+# exit (first outside frame = k + 1 h); the few that never left
+# (n_start_bot - exited) are counted at 14 d with the mean weight of the
+# exiters. Reproduces the residence map's bottom-third first-flood values
+# (winter 1.13 d, low DO 2.57 d).
+fn_ex = (Ldir['LOo'] / 'DM_outs' / '20261202_pc_lj_do_anom_ts'
+         / args.gtagex / 'exits.p')
+if fn_ex.is_file() and len(AN):
+    import pickle
+    EXI = pickle.load(open(fn_ex, 'rb'))
+    RT = {}
+    for st, e in EXI.items():
+        b = e['cs0'] <= -2 / 3
+        T, w = (e['k'][b].astype(float) + 1) / 24, e['w'][b]
+        ncen = e['n_start_bot'] - int(b.sum())
+        wc = w.mean() if len(w) else 1.0
+        RT[st] = (np.sum(w * T) + ncen * wc * 14.0) / (w.sum() + ncen * wc)
+    AN['ret_first'] = AN.sub_tag.map(RT)
+else:
+    print('*** no %s -- retention panel skipped' % fn_ex)
+
+
+def p_ret(ax):
+    ax.fill_between(AN.t0, 0, AN.ret_first, color='#cfe3d6', lw=0)
+    ax.plot(AN.t0, AN.ret_first, color='#2a7f62', lw=1.8)
+    ax.set_ylabel('bottom-third\nretention at pc_lj\n[d]', fontsize=FS)
+    ax.set_ylim(0, float(AN.ret_first.max()) * 1.05)
+
+
+def build(panels, h_per_panel, tag, months=None, spans=(), lab_fs=None):
     """months = (first, last) inclusive, to window the x axis. The series are
     still built and filtered over the whole record, so a windowed figure is a
     zoom, not a re-computation on a shorter record. spans = (t0, t1) pairs
@@ -391,6 +468,8 @@ def build(panels, h_per_panel, tag, months=None, spans=()):
         fn_p(ax)
         ax.grid(**GRID)
         ax.tick_params(labelsize=FS - 2)
+        if lab_fs is not None:          # smaller y labels for flat panels
+            ax.yaxis.label.set_size(lab_fs)
     if months is None:
         t0, t1 = t[0], t[-1]
     else:
@@ -405,6 +484,7 @@ def build(panels, h_per_panel, tag, months=None, spans=()):
         ax.relim(visible_only=True)
         ax.autoscale_view(scalex=False)
     fig.tight_layout()
+    fig.align_ylabels(axes)
     fn_out = out_dir / ('pc_%s_%s_%s.png' % (tag, args.gtagex, args.year))
     fig.savefig(fn_out, dpi=500, bbox_inches='tight', transparent=True)
     plt.close(fig)
@@ -418,8 +498,13 @@ build([p_do, p_riv, p_wind, p_dsig, p_spd], 2.2, 'forcing_stack')
 # same stack with the two picked fortnights shaded grey underneath
 spans = [(a, b) for a, b in FORT if b >= t[0] and a <= t[-1]]
 if spans:
-    build([p_do, p_riv, p_wind, p_dsig, p_spd], 2.2, 'forcing_stack_fortnights',
-          spans=spans)
+    pan = [p_do, p_riv, p_wind, p_dsig, p_spd]
+    build(pan, 2.2, 'forcing_stack_fortnights', spans=spans)
+    # additional plot: the same stack plus the two pc_lj DO anomaly panels
+    if len(AN):
+        build(pan + [p_anom_in, p_anom_out]
+              + ([p_ret] if 'ret_first' in AN else []), 1.5,
+              'forcing_stack_fortnights_anom', spans=spans, lab_fs=FS - 5)
 # tidal stack: the same DO series against the two measures of tidal exchange --
 # Qprism (volume) and mean |u| (speed) -- over the low-oxygen season
 build([p_do, p_qp, p_spd], 2.6, 'tidal_stack', months=(7, 11))

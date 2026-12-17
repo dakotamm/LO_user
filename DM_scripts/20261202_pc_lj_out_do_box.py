@@ -171,7 +171,7 @@ for st, e in EX.items():
 O = pd.DataFrame(rows)
 
 fn_csv = out_dir / 'do_anom_ts.csv'
-TS = pd.read_csv(fn_csv, parse_dates=['t0'])
+TS = pd.read_csv(fn_csv); TS['t0'] = pd.to_datetime(TS.t0, format='mixed')
 OUTC = ['n_out_start', 'n_out', 'out_ref_bot', 'out_ref_mid', 'out_ref_surf', 'DO_out', 'anom_out', 'exit_bot_frac']
 if 'anom_out_dopath' not in TS:
     for c in OUTC:
