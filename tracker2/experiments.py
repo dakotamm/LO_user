@@ -305,6 +305,57 @@ def get_ic(TR):
             rn_list = ['cove'] + rn_list
         plon00, plat00, pcs00 = ic_graded_volume(fn00, gridname, rn_list)
 
+    elif exp_name == 'vmix_columns_20261218':
+        # PARTICLE VERTICAL-MIXING CHECK, TIER 1: single water columns with no
+        # advection (DM 2026.12.18). Always run with -no_advection True, via
+        # DM_scripts/20261218_vmix_launch.py -what columns.
+        #
+        # Question: does tracker2's vertical random walk (AKs-based, Visser
+        # scheme in trackfun.py) keep an evenly filled water column evenly
+        # filled? It should, whatever AKs(z, t) does (the well-mixed
+        # condition). Any layer that thins or piles up is a numerical artefact
+        # of the walk (time step, nearest-level K lookup), not physics.
+        #
+        # Release: NP_COL particles at the rho point of each of the five test
+        # columns in DM_scripts/vmix_test_columns_20261218.py (inner cove,
+        # shallow inner cove, pc_lj, mouth, upper Saratoga), evenly spaced in
+        # depth fraction (centres of NP_COL equal slices), so t = 0 is exactly
+        # well mixed. Particle order: column by column, NP_COL each, in COLS
+        # order. With no advection a particle never leaves its column.
+        #
+        # Analysis: DM_scripts/20261218_vmix_columns.py (compares these runs
+        # with its emulator of the same random walk and with 1-D diffusion).
+        import sys
+        from lo_tools import Lfun, zrfun
+        Ldir = Lfun.Lstart(gridname=gridname)
+        sys.path.append(str(Ldir['LOu'] / 'DM_scripts'))
+        import vmix_test_columns_20261218 as vc
+        G = zrfun.get_basic_info(fn00, only_G=True)
+        pcs_vec = -(np.arange(vc.NP_COL) + 0.5) / vc.NP_COL
+        lonvec = np.array([G['lon_rho'][j, i] for j, i in vc.COLS.values()])
+        latvec = np.array([G['lat_rho'][j, i] for j, i in vc.COLS.values()])
+        plon00, plat00, pcs00 = ic_from_list(lonvec, latvec, pcs_vec)
+
+    elif exp_name == 'vmix_twins_20261218':
+        # PARTICLE VERTICAL-MIXING CHECK, TIERS 2-3: full 3-D twin runs
+        # (DM 2026.12.18), launched by DM_scripts/20261218_vmix_launch.py
+        # -what twins at the winter and low-DO first-flood releases
+        # (F_2024.01.21, F_2024.08.30) in three variants: as normally run
+        # (-ndiv 12, turbulent), -laminar True (no random walk) and -ndiv 60.
+        #
+        # Question: does the random walk change where cove water goes
+        # vertically, and does it change the headline pc_lj numbers
+        # (retention, bottom-third inflow and its source depth)?
+        #
+        # Release: Penn Cove + upper Saratoga (pc_lp_p), seeded EXACTLY as
+        # pcmap + pcsrc_spu together (same helper and settings; cove
+        # particles first, then upper Saratoga). It has its own name so the
+        # pcmap_3d* / pcsrc_spu_3d* globs in the existing scripts never pick
+        # up the laminar / -ndiv variants.
+        #
+        # Analysis: DM_scripts/20261218_vmix_twins.py.
+        plon00, plat00, pcs00 = ic_graded_volume(fn00, gridname, ['cove', 'spu'])
+
     return plon00, plat00, pcs00
 
 
