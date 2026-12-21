@@ -21,7 +21,13 @@ Per release (volume-weighted over the bottom-third starters):
               residence; the plot step checks it against residence_<gtx>_2024.csv)
   f_tidal, f_later, f_expel   fate fractions of the classified leavers (sum 1)
   f_return    f_tidal + f_later
-  t_in_d      mean total time inside over -days (re-entries count)
+  res2_d      time inside up to the SECOND exit: res_d + the length of the
+              second visit (0 for water that never comes back within -days)
+  expo_d      time inside over all visits within -days (exposure time):
+              res_d + every hour inside after the first exit
+              (res_d <= res2_d <= expo_d by construction)
+  t_in_d      mean total time inside over -days (re-entries count; hour count,
+              differs from expo_d by the half-hour exit convention)
   reentry_share  share of the hours spent inside that come after the first
               exit (i.e. after leaving and coming back)
   ret_bot     share of returners whose first frame back is in the bottom third
@@ -35,7 +41,7 @@ time): n_eff = n (1 - r1) / (1 + r1).
 Steps:
   -step reduce  (apogee; needs the pcsrc reduced files) -> reentry_<gtx>_<year>.p
                 checkpoints to reentry_<gtx>_<year>_partial.p after every release
-  -step plot    (Mac, from that .p) -> reentry_ts_<gtx>_<year>.png,
+  -step plot    (Mac, from that .p) -> reentry_ts_<gtx>_<year>.png, reentry_res3_<gtx>_<year>.png,
                 reentry_vs_res_<gtx>_<year>.png, reentry_<gtx>_<year>.csv
 Output: LO_output/DM_outs/20261221_pc_lj_reentry/
 
@@ -114,6 +120,9 @@ if args.step == 'reduce':
         back = after.any(axis=0)
         kr = np.where(back, np.argmax(after, axis=0), nf)        # first frame back inside
         gap = np.where(back, kr - ke, np.inf)
+        after2 = ~X & (np.arange(nf)[:, None] > kr[None, :])     # outside again, after the return
+        k2 = np.where(back, np.where(after2.any(axis=0), np.argmax(after2, axis=0), nf), kr)
+        stay2 = np.where(back, k2 - kr, 0)                        # frames inside on the second visit
 
         # fate over a fixed post-exit window
         elig = left & (ke + args.W <= nf - 1)
@@ -129,11 +138,13 @@ if args.step == 'reduce':
         tin = float(np.sum(w * t_in) / w.sum())
         n_pre = np.minimum(ke, nf)                                # frames inside before first exit
         share = 1 - float(np.sum(w * n_pre) / np.sum(w * X.sum(axis=0)))
+        res2 = res + float(np.sum(w * stay2) / w.sum()) / 24              # inside time to the 2nd exit
+        expo = res + float(np.sum(w * (X.sum(axis=0) - n_pre)) / w.sum()) / 24   # all visits
         cs_back = CS[np.minimum(kr, nf - 1), cols]
         rb = back & (gap <= args.W) & elig
         rec = dict(t0=t0, n_start=n, n_left=int(left.sum()), n_elig=int(elig.sum()),
                    frac_cens=float(1 - left.mean()) if n else np.nan,
-                   res_d=res, t_in_d=tin, reentry_share=share,
+                   res_d=res, t_in_d=tin, reentry_share=share, res2_d=res2, expo_d=expo,
                    f_tidal=fr(tidal), f_later=fr(later), f_expel=fr(expel),
                    ret_bot=float(w[rb & (cs_back <= -2 / 3)].sum() / w[rb].sum()) if rb.any() else np.nan,
                    gap_med_h=float(np.median(gap[rb])) if rb.any() else np.nan,
@@ -158,7 +169,7 @@ else:
     from scipy import stats
 
     OUT = pickle.load(open(out_fn, 'rb'))
-    keys = ['t0', 'n_start', 'n_left', 'n_elig', 'frac_cens', 'res_d', 't_in_d', 'reentry_share',
+    keys = ['t0', 'n_start', 'n_left', 'n_elig', 'frac_cens', 'res_d', 'res2_d', 'expo_d', 't_in_d', 'reentry_share',
             'f_tidal', 'f_later', 'f_expel', 'ret_bot', 'gap_med_h']
     df = pd.DataFrame([dict(sub_tag=k, **{c: v[c] for c in keys}) for k, v in OUT.items()])
     df = df.sort_values('t0').reset_index(drop=True)
@@ -251,6 +262,37 @@ else:
     fig.savefig(fn, dpi=300, bbox_inches='tight', transparent=True)
     plt.close(fig)
     print('wrote %s' % fn)
+
+    # ---------------- figure 3: three residence times + return fractions
+    fig, axes = plt.subplots(2, 1, sharex=True, figsize=(11.5, 5.6))
+    for c, lab, col in [('expo_d', 'all visits (exposure)', '#7b3294'),
+                        ('res2_d', 'second exit', '#e08214'),
+                        ('res_d', 'first exit', '#333333')]:
+        series(axes[0], c, col, lab)
+    axes[0].set_ylim(0, None)
+    axes[0].set_ylabel('time inside pc_lj\n[d]', fontsize=FS)
+    axes[0].legend(loc='upper left', bbox_to_anchor=(0.03, 1.0), ncols=3, fontsize=FS - 3, framealpha=0.9)
+    for c, lab, col in [('f_return', 'return within %d h' % args.W, '#333333'),
+                        ('f_tidal', 'return within one tide ($\\leq$%d h)' % args.gap_tide, '#4565e8')]:
+        series(axes[1], c, col, lab)
+    axes[1].set_ylim(0, 1)
+    axes[1].set_ylabel('fraction of\nleavers', fontsize=FS)
+    axes[1].legend(loc='upper left', bbox_to_anchor=(0.03, 1.0), ncols=2, fontsize=FS - 3, framealpha=0.9)
+    for ax, s in zip(axes, 'ab'):
+        ax.grid(**GRID)
+        ax.tick_params(labelsize=FS - 2)
+        LBL(ax, s)
+    axes[-1].xaxis.set_major_locator(mdates.MonthLocator())
+    axes[-1].xaxis.set_major_formatter(mdates.DateFormatter('%b'))
+    axes[-1].set_xlim(pd.Timestamp('%d-01-01' % y0), pd.Timestamp('%d-01-01' % (y0 + 1)))
+    fig.tight_layout(h_pad=0.6)
+    fig.align_ylabels(axes)
+    fn = out_dir / ('reentry_res3_%s_%s.png' % (args.gtx, args.year))
+    fig.savefig(fn, dpi=300, bbox_inches='tight', transparent=True)
+    plt.close(fig)
+    print('wrote %s' % fn)
+    for c in ['res_d', 'res2_d', 'expo_d', 'f_return', 'f_tidal']:
+        print('%-8s median %.2f  range %.2f-%.2f' % (c, df[c].median(), df[c].min(), df[c].max()))
 
     # ---------------- figure 2: vs residence (top), residual vs season (bottom)
     cmap = plt.get_cmap('twilight_shifted')
