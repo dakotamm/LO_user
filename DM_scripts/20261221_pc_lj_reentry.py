@@ -31,7 +31,15 @@ Per release (volume-weighted over the bottom-third starters):
   reentry_share  share of the hours spent inside that come after the first
               exit (i.e. after leaving and coming back)
   ret_bot     share of returners whose first frame back is in the bottom third
-Also stores hourly never/still curves (bottom third) per release.
+Also stores hourly never/still curves (bottom third) per release, and per
+particle: w (volume) and the hourly inside/outside record packed to bits
+(Xbits, np.packbits along time; nf frames), so any further re-entry metric
+can be computed on the Mac without another apogee run.
+
+Re-entry count (plot step, from Xbits): number of outside->inside steps in the
+-Wc h after a particle's first exit (default 168 h = 7 d), for leavers whose
+first exit leaves that much record (first exit by day 7; most leave by day 2).
+A fixed window keeps late leavers from being undercounted.
 
 Seasonal test (plot step): OLS of each fate fraction on res_d; the residual is
 fitted with an annual + semiannual harmonic of t0 day-of-year. F-test p uses an
@@ -41,7 +49,7 @@ time): n_eff = n (1 - r1) / (1 + r1).
 Steps:
   -step reduce  (apogee; needs the pcsrc reduced files) -> reentry_<gtx>_<year>.p
                 checkpoints to reentry_<gtx>_<year>_partial.p after every release
-  -step plot    (Mac, from that .p) -> reentry_ts_<gtx>_<year>.png, reentry_res3_<gtx>_<year>.png,
+  -step plot    (Mac, from that .p) -> reentry_ts_<gtx>_<year>.png, reentry_res3_<gtx>_<year>.png, reentry_count_<gtx>_<year>.png,
                 reentry_vs_res_<gtx>_<year>.png, reentry_<gtx>_<year>.csv
 Output: LO_output/DM_outs/20261221_pc_lj_reentry/
 
@@ -65,6 +73,7 @@ p.add_argument('-year', default='2024')
 p.add_argument('-days', type=float, default=14.0, help='record length used [d]')
 p.add_argument('-W', type=int, default=72, help='post-exit window for the fate [h]')
 p.add_argument('-gap_tide', type=int, default=12, help='tidal-return limit [h]')
+p.add_argument('-Wc', type=int, default=168, help='post-exit window for the re-entry count [h]')
 args = p.parse_args()
 
 I_LJ = 60
@@ -149,7 +158,8 @@ if args.step == 'reduce':
                    ret_bot=float(w[rb & (cs_back <= -2 / 3)].sum() / w[rb].sum()) if rb.any() else np.nan,
                    gap_med_h=float(np.median(gap[rb])) if rb.any() else np.nan,
                    never=(np.logical_and.accumulate(X, axis=0) @ w / w.sum()).astype(np.float32),
-                   still=(X @ w / w.sum()).astype(np.float32))
+                   still=(X @ w / w.sum()).astype(np.float32),
+                   nf=nf, w=w.astype(np.float32), Xbits=np.packbits(X, axis=0))
         OUT[fn.stem] = rec
         pickle.dump(OUT, open(part_fn, 'wb'))
         print('  %-13s n %4d  res %.2f d  tidal/later/expel %.2f/%.2f/%.2f  re-entry share %.2f'
@@ -262,6 +272,77 @@ else:
     fig.savefig(fn, dpi=300, bbox_inches='tight', transparent=True)
     plt.close(fig)
     print('wrote %s' % fn)
+
+    # ---------------- figure 4: re-entry count per leaver
+    if all('Xbits' in v for v in OUT.values()):
+        NMAX = 10                                         # last bin = NMAX or more
+        rows, hist = [], {}
+        for k, v in OUT.items():
+            X = np.unpackbits(v['Xbits'], axis=0, count=v['nf']).astype(bool)
+            nf, w = v['nf'], v['w'].astype(float)
+            left = ~X.all(axis=0)
+            ke = np.where(left, np.argmax(~X, axis=0), nf)
+            el = left & (ke + args.Wc <= nf - 1)
+            ent = ~X[:-1] & X[1:]                         # entry between frame t and t+1
+            t = np.arange(1, nf)[:, None]
+            nret = (ent & (t > ke[None, :]) & (t <= ke[None, :] + args.Wc)).sum(axis=0)
+            nret, w = nret[el], w[el]
+            h_ = np.bincount(np.minimum(nret, NMAX), weights=w, minlength=NMAX + 1)
+            hist[k] = h_ / h_.sum() if h_.sum() > 0 else np.full(NMAX + 1, np.nan)
+            ret = nret > 0
+            rows.append(dict(sub_tag=k, n_el=int(el.sum()),
+                             mean_ret=np.sum(w * nret) / w.sum() if w.sum() > 0 else np.nan,
+                             mean_ret_returners=np.sum(w[ret] * nret[ret]) / w[ret].sum() if ret.any() else np.nan,
+                             f_ge2=w[nret >= 2].sum() / w.sum() if w.sum() > 0 else np.nan))
+        C = pd.DataFrame(rows).set_index('sub_tag').reindex(df.sub_tag).reset_index()
+        for c in ['n_el', 'mean_ret', 'mean_ret_returners', 'f_ge2']:
+            df[c] = C[c].values
+        df.to_csv(out_dir / ('reentry_%s_%s.csv' % (args.gtx, args.year)), index=False, float_format='%.4g')
+        HH = np.array([hist[k] for k in df.sub_tag])          # (nrel, NMAX+1), time-sorted
+        e, f = df[df.sub_tag.str.startswith('E')], df[df.sub_tag.str.startswith('F')]   # used by series()
+        SEAS = [('DJF', [12, 1, 2], '#2c7bb6'), ('MAM', [3, 4, 5], '#1a9641'),
+                ('JJA', [6, 7, 8], '#fdae61'), ('SON', [9, 10, 11], '#d7191c')]
+        fig = plt.figure(figsize=(11.5, 7.4))
+        gs = fig.add_gridspec(2, 1, height_ratios=[1.1, 1])
+        ax = fig.add_subplot(gs[0])
+        nn = np.arange(NMAX + 1)
+        ax.bar(nn, np.nanmean(HH, axis=0), color='#c4c4c4', width=0.8, label=args.year)
+        for sn, mos, col in SEAS:
+            ss = df.month.isin(mos).values
+            ax.plot(nn, np.nanmean(HH[ss], axis=0), 'o-', color=col, lw=1.6, ms=5, label=sn)
+        ax.set_xticks(nn)
+        ax.set_xticklabels([str(i) for i in nn[:-1]] + ['$\\geq$%d' % NMAX])
+        ax.set_xlabel('times back inside pc_lj within %d d of the first exit' % (args.Wc // 24), fontsize=FS - 1)
+        ax.set_ylabel('fraction of leavers', fontsize=FS)
+        ax.legend(loc='upper right', fontsize=FS - 3, ncols=5, framealpha=0.9)
+        ax2 = fig.add_subplot(gs[1])
+        series(ax2, 'mean_ret', '#333333', 'all leavers')
+        series(ax2, 'mean_ret_returners', '#7b3294', 'leavers that come back')
+        ax2.set_ylim(0, None)
+        ax2.set_ylabel('mean times\nback inside', fontsize=FS)
+        ax2.legend(loc='upper left', bbox_to_anchor=(0.03, 1.0), ncols=2, fontsize=FS - 3, framealpha=0.9)
+        ax2.xaxis.set_major_locator(mdates.MonthLocator())
+        ax2.xaxis.set_major_formatter(mdates.DateFormatter('%b'))
+        ax2.set_xlim(pd.Timestamp('%d-01-01' % y0), pd.Timestamp('%d-01-01' % (y0 + 1)))
+        for a, s in zip([ax, ax2], 'ab'):
+            a.grid(**GRID)
+            a.tick_params(labelsize=FS - 2)
+            LBL(a, s)
+        fig.tight_layout(h_pad=1.0)
+        fig.align_ylabels([ax, ax2])
+        fn = out_dir / ('reentry_count_%s_%s.png' % (args.gtx, args.year))
+        fig.savefig(fn, dpi=300, bbox_inches='tight', transparent=True)
+        plt.close(fig)
+        print('wrote %s' % fn)
+        print('returns per leaver (within %d h of first exit), fraction 0..%d+:' % (args.Wc, NMAX))
+        print('  %s ' % args.year + ' '.join('%.2f' % x for x in np.nanmean(HH, axis=0)))
+        for sn, mos, col in SEAS:
+            ss = df.month.isin(mos).values
+            if ss.any():
+                print('  %s  ' % sn + ' '.join('%.2f' % x for x in np.nanmean(HH[ss], axis=0))
+                      + '   mean/leaver %.2f, mean/returner %.2f' % (np.nanmean(df.mean_ret[ss]), np.nanmean(df.mean_ret_returners[ss])))
+    else:
+        print('no Xbits in %s: rerun -step reduce for the re-entry count figure' % out_fn.name)
 
     # ---------------- figure 3: three residence times + return fractions
     fig, axes = plt.subplots(2, 1, sharex=True, figsize=(11.5, 5.6))
