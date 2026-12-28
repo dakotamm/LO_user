@@ -11,6 +11,9 @@ totals, e.g. 10-15 m = (below 10) - (below 15). SOD belongs to the layer that ho
 the bottom, so in a layer it only counts in the columns whose bottom lies inside it.
 Per-m3 rate of a group of cells = sum(rate * area) / sum(layer thickness * area),
 i.e. volume weighted, and the same for a month (sums over the days).
+UNITS  per-volume rates in mg/L O2 per day (1 mmol m-3 = 0.032 mg/L); per-area
+rates (whole column per m2, SOD) in g O2 m-2 d-1.
+Layers holding < 0.001 km3 in a segment are left out (inner cove 20-30 m, 0.0002 km3).
 
 Groups, inner cove to Saratoga (tef2 wb1_pc1 segments; the pcsrc 'spu' region is
 cell-for-cell pc_lp_p):
@@ -21,12 +24,13 @@ cell-for-cell pc_lp_p):
 
 FIGURES  LO_output/DM_outs/20261228_do_rate_compare/
     rate_by_layer_monthly.png  monthly per-m3 consumption, one panel per layer,
-                               one line per segment
+                               per segment water column (solid) and SOD (dashed)
     rate_by_layer_mean.png     2024-25 mean and Jul-Sep mean per layer and segment,
                                split into water column vs SOD
     maps_seasonal.png          per-cell seasonal maps: whole-column consumption per m2
                                and per m3, water-column consumption per m3 in 0-5 m and
-                               10-15 m, and SOD per m2
+                               10-15 m, and SOD per m2; log colour scale per column
+                               spanning all seasons; pale blue = no 10-15 m layer
     rate_by_layer.csv          the numbers behind the first two figures
 
 RUN on the Mac:
@@ -39,6 +43,8 @@ import pickle
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+from matplotlib.colors import ListedColormap, LogNorm
+from matplotlib.ticker import NullLocator
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -60,6 +66,8 @@ SLAB = {'pc_cp_m': 'inner cove', 'pc_cp_p': 'mid cove', 'pc_lp_m': 'outer cove',
         'pc_lp_p': 'upper Saratoga'}
 SCOL = {'pc_cp_m': '#7a0f3a', 'pc_cp_p': '#d6336c', 'pc_lp_m': '#f08c00',
         'pc_lp_p': '#1c7ed6'}
+VMIN_KM3 = 0.001
+MG = 32 / 1000                                   # mmol O2 m-3 -> mg/L; mmol m-2 -> g m-2
 SEASONS = {'Jan-Mar': [1, 2, 3], 'Apr-Jun': [4, 5, 6], 'Jul-Sep': [7, 8, 9],
            'Oct-Dec': [10, 11, 12]}
 
@@ -107,27 +115,36 @@ D['month'] = D.index.to_period('M')
 
 
 def rates(df):
-    """volume-weighted per-m3 rates of a block of days [mmol O2 m-3 d-1]"""
+    """volume-weighted per-m3 rates of a block of days [mg/L O2 per day]"""
     V = df.V.sum()
     if V <= 0:
         return pd.Series({'wc': np.nan, 'sod': np.nan, 'total': np.nan, 'V_km3': 0.0})
-    return pd.Series({'wc': df.wc.sum() / V, 'sod': df.sod.sum() / V,
-                      'total': (df.wc.sum() + df.sod.sum()) / V,
+    return pd.Series({'wc': MG * df.wc.sum() / V, 'sod': MG * df.sod.sum() / V,
+                      'total': MG * (df.wc.sum() + df.sod.sum()) / V,
                       'V_km3': df.V.mean() / 1e9})
 
 
 MON = D.groupby(['seg', 'layer', 'month']).apply(rates).reset_index()
 REC = D.groupby(['seg', 'layer']).apply(rates)
 JAS = D[D.index.month.isin([7, 8, 9])].groupby(['seg', 'layer']).apply(rates)
+
+# layers holding < 0.001 km3 in a segment are left out (as in the layer budget): a few
+# deep cells where SOD per m3 is set by the tiny volume, not by the sediment
+small = REC.index[(REC.V_km3 > 0) & (REC.V_km3 < VMIN_KM3)]
+for s, ln in small:
+    print('%s %s: %.5f km3, left out' % (s, ln, REC.loc[(s, ln), 'V_km3']))
+    for X in (REC, JAS):
+        X.loc[(s, ln), ['wc', 'sod', 'total']] = np.nan
+    MON.loc[(MON.seg == s) & (MON.layer == ln), ['wc', 'sod', 'total']] = np.nan
 tab = pd.concat({'2024-25': REC, 'Jul-Sep': JAS}, axis=1)
 tab = tab.reindex(pd.MultiIndex.from_product([SEGS, LAYERS]))
 tab.to_csv(out_dir / 'rate_by_layer.csv')
-print('\nCONSUMPTION [mmol O2 m-3 d-1], volume-weighted; V = mean layer volume [km3]')
+print('\nCONSUMPTION [mg/L O2 per day], volume-weighted; V = mean layer volume [km3]')
 for per in ['2024-25', 'Jul-Sep']:
     print('\n' + per + ' (total = water column + SOD)')
     t = tab[per]['total'].unstack(0).reindex(index=LAYERS, columns=SEGS)
     v = tab[per]['V_km3'].unstack(0).reindex(index=LAYERS, columns=SEGS)
-    out = t.map(lambda x: '%6.2f' % x if np.isfinite(x) else '     -')
+    out = t.map(lambda x: '%6.3f' % x if np.isfinite(x) else '     -')
     out = out + v.map(lambda x: ' (%.3f)' % x if x > 0 else '        ')
     print(out.rename(columns=SLAB).to_string())
 
@@ -138,19 +155,24 @@ for k, ln in enumerate(LAYERS):
     ax = axs[k]
     for s in SEGS:
         d = MON[(MON.seg == s) & (MON.layer == ln)]
-        if np.isfinite(d.total).any():
-            ax.plot(d.month.dt.to_timestamp() + pd.Timedelta(days=14), d.total,
-                    color=SCOL[s], lw=1.4, label=SLAB[s])
+        if not np.isfinite(d.total).any():
+            continue
+        tm = d.month.dt.to_timestamp() + pd.Timedelta(days=14)
+        ax.plot(tm, d.wc, color=SCOL[s], lw=1.4, ls='-')
+        if (d.sod > 0).any():                  # dashed only where the layer holds seabed
+            ax.plot(tm, d.sod, color=SCOL[s], lw=1.4, ls='--')
     ax.set_title(ln, fontsize=11)
     ax.set_ylim(bottom=0)
     ax.grid(True, alpha=0.3)
     ax.tick_params(axis='x', labelrotation=45)
-axs[0].set_ylabel('consumption\n[mmol O$_2$ m$^{-3}$ d$^{-1}$]')
-axs[4].set_ylabel('consumption\n[mmol O$_2$ m$^{-3}$ d$^{-1}$]')
-axs[0].legend(fontsize=9, loc='upper left')
+axs[0].set_ylabel('consumption\n[mg L$^{-1}$ d$^{-1}$]')
+axs[4].set_ylabel('consumption\n[mg L$^{-1}$ d$^{-1}$]')
 axs[-1].axis('off')
-fig.suptitle('O$_2$ consumption (nitrification + remineralization + SOD) per m$^3$, '
-             'monthly, by fixed-depth layer (' + args.gtagex + ')')
+hl = [plt.Line2D([], [], color=SCOL[s], lw=2) for s in SEGS]
+hl += [plt.Line2D([], [], color='k', lw=1.4, ls='-'), plt.Line2D([], [], color='k', lw=1.4, ls='--')]
+axs[-1].legend(hl, [SLAB[s] for s in SEGS] + ['water column', 'SOD'], fontsize=11, loc='center')
+fig.suptitle('O$_2$ consumption per m$^3$, monthly, by fixed-depth layer: water column '
+             '(nitrification + remineralization, solid) and SOD (dashed), ' + args.gtagex)
 fig.savefig(out_dir / 'rate_by_layer_monthly.png', dpi=200, transparent=True)
 plt.close(fig)
 
@@ -166,7 +188,7 @@ for ax, per in zip(axs, ['2024-25', 'Jul-Sep']):
         ax.barh(y, t.sod, left=t.wc, height=bw, color=SCOL[s], alpha=0.35,
                 hatch='///', edgecolor='w', lw=0, label=SLAB[s] + ' SOD')
     ax.set_title(per + ' mean')
-    ax.set_xlabel('consumption [mmol O$_2$ m$^{-3}$ d$^{-1}$]')
+    ax.set_xlabel('consumption [mg L$^{-1}$ d$^{-1}$]')
     ax.grid(True, axis='x', alpha=0.3)
 axs[0].set_yticks(yy, LAYERS)
 axs[0].invert_yaxis()
@@ -194,14 +216,14 @@ def to_grid(v):
 
 
 def per_m3(num, den):
-    return np.where(den > 0.05, num / np.where(den > 0.05, den, 1), np.nan)
+    return np.where(den > 0, num / np.where(den > 0, den, 1), np.nan)
 
 
-COLS = [('whole column per m$^2$\n[mmol m$^{-2}$ d$^{-1}$]', 'col_m2'),
-        ('whole column per m$^3$\n[mmol m$^{-3}$ d$^{-1}$]', 'col_m3'),
-        ('water column 0-5 m per m$^3$\n[mmol m$^{-3}$ d$^{-1}$]', 'wc05'),
-        ('water column 10-15 m per m$^3$\n[mmol m$^{-3}$ d$^{-1}$]', 'wc1015'),
-        ('SOD per m$^2$\n[mmol m$^{-2}$ d$^{-1}$]', 'sod')]
+COLS = [('whole column per m$^2$\n[g O$_2$ m$^{-2}$ d$^{-1}$]', 'col_m2'),
+        ('whole column per m$^3$\n[mg L$^{-1}$ d$^{-1}$]', 'col_m3'),
+        ('water column 0-5 m\n[mg L$^{-1}$ d$^{-1}$]', 'wc05'),
+        ('water column 10-15 m\n[mg L$^{-1}$ d$^{-1}$]', 'wc1015'),
+        ('SOD per m$^2$\n[g O$_2$ m$^{-2}$ d$^{-1}$]', 'sod')]
 fields = {}
 for sn, months in SEASONS.items():
     t = days.month.isin(months)
@@ -212,11 +234,16 @@ for sn, months in SEASONS.items():
         'col_m2': -(wc0 + sd) / nd,
         'col_m3': -per_m3(wc0 + sd, th0),
         'wc05': -per_m3(wc0 - wc[t, k5].sum(0), th0 - thick[t, k5].sum(0)),
-        'wc1015': -per_m3(wc[t, k10].sum(0) - wc[t, k15].sum(0),
-                          (thick[t, k10].sum(0) - thick[t, k15].sum(0)) / nd * nd),
+        'wc1015': np.where(h > 10, -per_m3(wc[t, k10].sum(0) - wc[t, k15].sum(0),
+                                           thick[t, k10].sum(0) - thick[t, k15].sum(0)), np.nan),
         'sod': -sd / nd}
-vmax = {c: np.nanpercentile(np.concatenate([fields[s][c] for s in SEASONS]), 99)
-        for _, c in COLS}
+    fields[sn] = {k: MG * v for k, v in fields[sn].items()}
+# log colour scale per column spanning all seasons, so winter and summer share one bar
+# and the spatial contrast stays visible in both
+LIM = {c: (np.nanmin(np.concatenate([fields[s][c] for s in SEASONS])),
+           np.nanmax(np.concatenate([fields[s][c] for s in SEASONS]))) for _, c in COLS}
+TICKS = [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5]
+shallow = to_grid(np.where(h <= 10, 1.0, np.nan))       # domain cells with no 10-15 m layer
 
 secs = {}
 for sn in ['pc_cp', 'pc_lj', 'pc_lp', 'sp_mid', 'skagit_sp']:
@@ -229,8 +256,10 @@ for r, sn in enumerate(SEASONS):
     for c, (lab, key) in enumerate(COLS):
         ax = axs[r, c]
         ax.pcolormesh(glon, glat, land, cmap='Greys', vmin=0, vmax=8, shading='nearest')
+        if key == 'wc1015':
+            ax.pcolormesh(glon, glat, shallow, cmap=ListedColormap(['#a5d8ff']), shading='nearest')
         pm = ax.pcolormesh(glon, glat, to_grid(fields[sn][key]), cmap='magma_r',
-                           vmin=0, vmax=vmax[key], shading='nearest')
+                           norm=LogNorm(*LIM[key]), shading='nearest')
         for d in secs.values():
             ax.plot(d.x, d.y, color='k', lw=0.8)
         ax.set_aspect(1 / np.cos(np.deg2rad(48.25)))
@@ -241,9 +270,13 @@ for r, sn in enumerate(SEASONS):
         if c == 0:
             ax.set_ylabel(sn, fontsize=12)
         if r == len(SEASONS) - 1:
-            fig.colorbar(pm, ax=ax, orientation='horizontal', shrink=0.85, extend='max')
-fig.suptitle('O$_2$ consumption (positive = loss), 2024-25 seasonal means, ' + args.gtagex
-             + '  |  sections: pc_cp, pc_lj, pc_lp, sp_mid, skagit_sp')
+            cb = fig.colorbar(pm, ax=ax, orientation='horizontal', shrink=0.85)
+            tk = [v for v in TICKS if LIM[key][0] <= v <= LIM[key][1]]
+            cb.ax.xaxis.set_minor_locator(NullLocator())
+            cb.set_ticks(tk, labels=['%g' % v for v in tk])
+            cb.ax.tick_params(labelsize=9)
+fig.suptitle('O$_2$ consumption (positive = loss), 2024-25 seasonal means, log colour scale, ' + args.gtagex
+             + '\nsections: pc_cp, pc_lj, pc_lp, sp_mid, skagit_sp  |  pale blue: no water at 10-15 m (h $\\leq$ 10 m)')
 fig.savefig(out_dir / 'maps_seasonal.png', dpi=200, transparent=True)
 plt.close(fig)
 print('\nsaved figures to ' + str(out_dir))

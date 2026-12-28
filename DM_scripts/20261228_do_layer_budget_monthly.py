@@ -13,7 +13,7 @@ between two cuts is the difference of the two below-Z budgets, e.g. 10-15 m =
                     see closure_Z0.png)
   SOD sits in the layer that holds the bottom; air-sea and the river (Whidbey east,
   pc_lp_p, h 6.8 m) only in the top layers.
-  per m3 = monthly mean of the term / monthly mean layer volume.
+  per m3 = monthly mean of the term / monthly mean layer volume, in mg/L per day.
   Layers holding < 0.001 km3 in a segment are left out (inner cove 20-30 m holds
   0.0004 km3: a few deep cells where the per-m3 rate is meaningless).
 
@@ -77,7 +77,7 @@ for sg in SEGS:
         for t, r in mo.iterrows():
             rec = {'seg': sg, 'layer': name, 'month': t, 'V_km3': r.V / 1e9, 'DO': r.O2 / r.V * MGL}
             for c in ['storage', 'phys', 'photo', 'cons_wc', 'SOD', 'Air']:
-                rec[c] = r[c] * 86400 / r.V            # mmol O2 m-3 d-1
+                rec[c] = r[c] * 86400 / r.V * MGL      # mg/L O2 per day
             rows.append(rec)
 M = pd.DataFrame(rows)
 M.to_csv(out_dir / 'layer_budget_monthly.csv', index=False)
@@ -98,11 +98,11 @@ for (sg, ln), df in M.groupby(['seg', 'layer']):
 T = pd.DataFrame(mean_rows)
 T.to_csv(out_dir / 'layer_budget_means.csv', index=False)
 for per in ['2024-25', 'Jul-Sep']:
-    print('\n%s means per layer [mmol O2 m-3 d-1; DO mg/L]' % per)
+    print('\n%s means per layer [mg/L per day; DO mg/L]' % per)
     t = T[T.period == per].set_index(['layer', 'seg'])
     t = t.reindex(pd.MultiIndex.from_product([LAYERS, SEGS])).dropna(how='all')
     print(t[['V_km3', 'DO', 'phys', 'photo', 'cons_wc', 'SOD', 'Air', 'storage']]
-          .to_string(float_format=lambda x: '%7.2f' % x))
+          .to_string(float_format=lambda x: '%7.3f' % x))
 
 # ------------------------------------------------------------------ fig 1: budget grid
 SHOW = ['phys', 'photo', 'cons_wc', 'SOD', 'Air', 'storage']
@@ -126,7 +126,7 @@ for r, ln in enumerate(LAYERS):
         if r == 0:
             ax.set_title(SLAB[sg] + ' (' + sg + ')', fontsize=11)
         if c == 0:
-            ax.set_ylabel(ln + '\n' + r'mmol O$_2$ m$^{-3}$ d$^{-1}$', fontsize=9)
+            ax.set_ylabel(ln + '\n' + r'mg L$^{-1}$ d$^{-1}$', fontsize=9)
         if r == len(LAYERS) - 1:
             ax.tick_params(axis='x', labelrotation=45)
 h_, l_ = [], []
