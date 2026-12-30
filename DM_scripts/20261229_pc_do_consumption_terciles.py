@@ -7,6 +7,11 @@ STEP 1  consumption = nitrification + remineralization + SOD below 10 m (-zb), p
         Raw (not deseasoned) year-wide terciles over 2024, separately for each region:
             cove  = pc_cp_m + pc_cp_p + pc_lp_m (west of pc_lp)
             inner = pc_cp_m (west of pc_cp)
+        -metric storage: split instead on the DO storage term below -zb, d/dt of the O2 content
+        below z = -zb per volume [mmol m-3 d-1] (Godin, daily, from the same segment pickles);
+        low = fastest DO loss, high = fastest DO gain. Extra panels: the budget terms below -zb
+        (consumption, physical supply = lateral + vertical + river, photosynthesis) and DO below -zb.
+        Outputs then start with storage_ instead of consumption_.
 STEP 2  conditions per day = mean over the -win days ending on that day (default 1 = same day):
             hourly  (20261112_pc_ind_var_ts/ind_var_ts.p): drho, tau_al, tau_cr, |tau|, D2, D1, Tair
             daily   (20261229_pc_daily_forcing_ts/daily_forcing.csv): net surface heat flux
@@ -51,6 +56,7 @@ p.add_argument('-zb', type=float, default=10.0, help='consumption below this dep
 p.add_argument('-win', type=int, default=1, help='forcing window ending on the day [d]')
 p.add_argument('-plag', type=int, default=7, help='photosynthesis window ending on the day [d]')
 p.add_argument('-year', type=int, default=2024)
+p.add_argument('-metric', default='cons', choices=['cons', 'storage'], help='what the terciles split on')
 args = p.parse_args()
 
 Ldir = Lfun.Lstart(gridname='wb1')
@@ -58,6 +64,10 @@ D = Ldir['LOo'] / 'DM_outs'
 out_dir = D / '20261229_pc_do_consumption_terciles'
 Lfun.make_dir(out_dir)
 tag = 'Z%g_win%dd_plag%dd_%d' % (args.zb, args.win, args.plag, args.year)
+MET_ = args.metric
+PRE = {'cons': 'consumption', 'storage': 'storage'}[MET_]
+MLAB = {'cons': 'consumption below %g m\n[mmol m$^{-3}$ d$^{-1}$]' % args.zb,
+        'storage': 'DO storage below %g m\n[mmol m$^{-3}$ d$^{-1}$]' % args.zb}[MET_]
 
 REG = {'cove': ['pc_cp_m', 'pc_cp_p', 'pc_lp_m'], 'inner': ['pc_cp_m']}
 RLAB = {'cove': 'Penn Cove (west of pc_lp)', 'inner': 'inner cove (west of pc_cp)'}
@@ -85,8 +95,9 @@ DAY = DAY.rolling(args.win, min_periods=1).mean()
 sg = xr.open_dataset(Ldir['LOo'] / 'extract' / args.gtx / 'tef2' /
                      'segments_2024.01.01_2025.12.31_wb1_pc1_trapsN00.nc')
 # whole-column photosynthesis per segment (daily Godin) for the lagged production term
-seg_daily = {s: pickle.load(open(D / '20261228_do_zbudget_segments' / ('daily_%s.p' % s), 'rb'))[0.0]
-             for s in ['pc_cp_m', 'pc_cp_p', 'pc_lp_m']}
+seg_all = {s: pickle.load(open(D / '20261228_do_zbudget_segments' / ('daily_%s.p' % s), 'rb'))
+           for s in ['pc_cp_m', 'pc_cp_p', 'pc_lp_m']}
+seg_daily = {s: seg_all[s][0.0] for s in seg_all}
 
 # surface shortwave over Penn Cove (hourly forcing) -> daily, then the -plag-day window
 MET = pickle.load(open(D / '20260806_wind' / 'wind_hourly_atm00_2024.01.01_2025.12.31.p', 'rb'))['M']
@@ -120,6 +131,10 @@ LAB = {'drho': r'$\Delta\rho$ bottom-top [kg m$^{-3}$]',
        'NO3': r'region NO$_3$ [mmol m$^{-3}$]',
        'NH4': r'region NH$_4$ [mmol m$^{-3}$]',
        'res': 'pc_lj residence (never-left e-fold) [d]',
+       'cons': 'consumption below %g m [mmol m$^{-3}$ d$^{-1}$]' % args.zb,
+       'supply': 'physical supply below %g m [mmol m$^{-3}$ d$^{-1}$]' % args.zb,
+       'photo_b': 'photosynthesis below %g m [mmol m$^{-3}$ d$^{-1}$]' % args.zb,
+       'DO_b': 'DO below %g m [mg L$^{-1}$]' % args.zb,
        'NO3_up': r'NO$_3$ above 10 m [mmol m$^{-3}$]',
        'NH4_up': r'NH$_4$ above 10 m [mmol m$^{-3}$]',
        'PAR_up': 'PAR above 10 m, prior %d d [W m$^{-2}$]' % args.plag,
@@ -128,6 +143,8 @@ LAB = {'drho': r'$\Delta\rho$ bottom-top [kg m$^{-3}$]',
 VARS = HV + DV + ['photo', 'swrad', 'temp', 'chl', 'NO3', 'NH4', 'res']
 if NL is not None:
     VARS += ['NO3_up', 'NH4_up', 'PAR_up', 'fI_up', 'LN_up']
+if MET_ == 'storage':
+    VARS = ['cons', 'supply', 'photo_b', 'DO_b'] + VARS
 
 pd.set_option('display.width', 220)
 for reg, sl in REG.items():
@@ -135,8 +152,16 @@ for reg, sl in REG.items():
     c = C[(C.region == reg) & (C.Z == args.zb)].loc[yr]
     X = pd.DataFrame({'cons': c['rate'], 'SODshare': c['SOD'] / c['total'], 'DO': c['DO']})
     X.index = X.index.normalize()
-    edges = X['cons'].quantile([1 / 3, 2 / 3]).to_numpy()
-    X['terc'] = np.where(X.cons <= edges[0], 'low', np.where(X.cons <= edges[1], 'mid', 'high'))
+    if MET_ == 'storage':
+        zb = [seg_all[s][args.zb] for s in sl]
+        Vb = sum(d['V'] for d in zb)
+        b = lambda col: (sum(d[col] for d in zb) * 86400 / Vb)
+        B = pd.DataFrame({'storage': b('storage'), 'supply': b('lat') + b('riv') + b('vert'),
+                          'photo_b': b('photo'), 'DO_b': sum(d['DO'] * d['V'] for d in zb) / Vb})
+        B.index = B.index.normalize()
+        X = X.join(B)
+    edges = X[MET_].quantile([1 / 3, 2 / 3]).to_numpy()
+    X['terc'] = np.where(X[MET_] <= edges[0], 'low', np.where(X[MET_] <= edges[1], 'mid', 'high'))
 
     # -------------------------------------------------------------- STEP 2 ---
     X = X.join(DAY[HV + DV])
@@ -161,8 +186,8 @@ for reg, sl in REG.items():
 
     # -------------------------------------------------------------- STEP 3 ---
     rows = []
-    for v in ['cons'] + VARS:
-        r = {'var': v, 'r_with_cons': X[['cons', v]].corr().iloc[0, 1]}
+    for v in [MET_] + [v for v in VARS if v != MET_]:
+        r = {'var': v, 'r_with_metric': X[[MET_, v]].corr().iloc[0, 1]}
         for k in TERC:
             x = X.loc[X.terc == k, v]
             r[k + '_med'] = x.median()
@@ -171,11 +196,11 @@ for reg, sl in REG.items():
         rows.append(r)
     T = pd.DataFrame(rows)
     mon = pd.crosstab(X['month'], X['terc']).reindex(columns=TERC, fill_value=0)
-    T.to_csv(out_dir / ('terciles_%s_%s.csv' % (reg, tag)), index=False, float_format='%.4g')
-    mon.to_csv(out_dir / ('months_%s_%s.csv' % (reg, tag)))
-    X.to_csv(out_dir / ('days_%s_%s.csv' % (reg, tag)), float_format='%.5g')
+    T.to_csv(out_dir / ('%s_terciles_%s_%s.csv' % (PRE, reg, tag)), index=False, float_format='%.4g')
+    mon.to_csv(out_dir / ('%s_months_%s_%s.csv' % (PRE, reg, tag)))
+    X.to_csv(out_dir / ('%s_days_%s_%s.csv' % (PRE, reg, tag)), float_format='%.5g')
     print('\n==== %s: n %d, tercile edges %.2f / %.2f mmol m-3 d-1' % (reg, len(X), *edges))
-    print(T[['var', 'r_with_cons', 'low_med', 'mid_med', 'high_med']].to_string(index=False, float_format='%.3g'))
+    print(T[['var', 'r_with_metric', 'low_med', 'mid_med', 'high_med']].to_string(index=False, float_format='%.3g'))
     print(mon.T.to_string())
 
     nrow = 1 + int(np.ceil(len(VARS) / 4))
@@ -184,10 +209,12 @@ for reg, sl in REG.items():
     ax = fig.add_subplot(gs[0, :3])
     for k in TERC:
         m = X.terc == k
-        ax.scatter(X.index[m], X.loc[m, 'cons'], s=10, c=TCOL[k], label='%s (n %d)' % (k, m.sum()))
+        ax.scatter(X.index[m], X.loc[m, MET_], s=10, c=TCOL[k], label='%s (n %d)' % (k, m.sum()))
     for e in edges:
         ax.axhline(e, color='k', lw=.6, ls='--')
-    ax.set_ylabel('consumption below %g m\n[mmol m$^{-3}$ d$^{-1}$]' % args.zb)
+    ax.set_ylabel(MLAB)
+    if MET_ == 'storage':
+        ax.axhline(0, color='k', lw=.8)
     ax.set_title('%s, %s - year-wide terciles (edges %.2f / %.2f)' % (RLAB[reg], yr, *edges), loc='left')
     ax.legend(fontsize=8, ncol=3, frameon=False)
     ax.grid(alpha=.3)
@@ -216,14 +243,14 @@ for reg, sl in REG.items():
         for j, (x, k) in enumerate(zip(data, TERC)):
             ax.scatter(j + 1 + np.random.uniform(-.18, .18, len(x)), x, s=4, c=TCOL[k], alpha=.6)
         ax.set_xticks([1, 2, 3], TERC)
-        ax.set_title('%s\nr = %+.2f' % (LAB[v], T.set_index('var').loc[v, 'r_with_cons']), fontsize=9, loc='left')
+        ax.set_title('%s\nr = %+.2f' % (LAB[v], T.set_index('var').loc[v, 'r_with_metric']), fontsize=9, loc='left')
         ax.grid(alpha=.3, axis='y')
-        if v in ('tau_al', 'tau_cr', 'shflux_mean'):
+        if v in ('tau_al', 'tau_cr', 'shflux_mean', 'supply'):
             ax.axhline(0, color='k', lw=.6)
 
-    fig.suptitle('Conditions by DO-consumption tercile (below %g m), %s; forcing window %d d, photosynthesis %d d (%s)'
-                 % (args.zb, RLAB[reg], args.win, args.plag, args.gtx), y=.995)
-    fig.savefig(out_dir / ('consumption_terciles_%s_%s.png' % (reg, tag)), dpi=150, bbox_inches='tight',
+    fig.suptitle('Conditions by DO-%s tercile (below %g m), %s; forcing window %d d, photosynthesis %d d (%s)'
+                 % (PRE, args.zb, RLAB[reg], args.win, args.plag, args.gtx), y=.995)
+    fig.savefig(out_dir / ('%s_terciles_%s_%s.png' % (PRE, reg, tag)), dpi=150, bbox_inches='tight',
                 transparent=True)
     plt.close(fig)
 print('saved', out_dir)
